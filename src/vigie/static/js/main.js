@@ -18,6 +18,8 @@ const courbes = [
     { cle: "disque_temperature", nom: "Disque", couleur: "disque" }] }),
   creerCourbe($("courbe-charges"), { nom: "Charge des dernières minutes", format: pourcent, min: 0, max: 100, pas: 25, series: [
     { cle: "cpu_charge", nom: "Processeur", couleur: "cpu" }, { cle: "gpu_charge", nom: "Carte graphique", couleur: "gpu" }] }),
+  creerCourbe($("courbe-memoire"), { nom: "Mémoire occupée des dernières minutes", format: pourcent, min: 0, max: 100, pas: 25, series: [
+    { cle: "ram", nom: "RAM", couleur: "ram" }, { cle: "gpu_memoire", nom: "Carte graphique (VRAM)", couleur: "gpu" }] }),
 ];
 let histoire = null;
 

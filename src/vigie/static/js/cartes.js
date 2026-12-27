@@ -17,7 +17,7 @@ function decrire(r) {
     jauge("gpu_memoire", "Mémoire", r.gpu.memoire, goSur(r.gpu.memoire_utilisee, r.gpu.memoire_totale)),
   ], infos: present(r.gpu.point_chaud && `point chaud ${degres(r.gpu.point_chaud)}`, watts(r.gpu.puissance),
     r.gpu.ventilateur === 0 ? "ventilateur arrêté" : tours(r.gpu.ventilateur)) });
-  if (r.ram) cartes.push({ titre: "Mémoire", jauges: [
+  if (r.ram) cartes.push({ titre: "Mémoire", serie: "ram", jauges: [
     jauge("ram", "RAM", r.ram.charge, goSur(r.ram.utilisee, r.ram.totale)),
     ...(r.virtuelle ? [jauge("memoire_virtuelle", "Virtuelle", r.virtuelle.charge, goSur(r.virtuelle.utilisee, r.virtuelle.totale))] : []),
   ], infos: r.virtuelle ? "virtuelle : RAM + fichier d'échange" : "" });

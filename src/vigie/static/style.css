@@ -10,6 +10,7 @@
   --cpu: #257de0;
   --gpu: #f47230;
   --disque: #00b894;
+  --ram: #6a4ce2;
   --jauge: #7d7d7d;
   --piste: #e7e7e7;
   --bon: #0aac23;
@@ -33,6 +34,7 @@
     --cpu: #338ced;
     --gpu: #e76624;
     --disque: #00a888;
+    --ram: #9887ef;
     --jauge: #9c9c9c;
     --piste: #303030;
     --piste-attention: #4a3a12;
