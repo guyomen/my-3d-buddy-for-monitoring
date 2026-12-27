@@ -23,6 +23,7 @@ pub struct Config {
     pub capteurs: Capteurs,
     pub etats: Etats,
     pub seuils: Seuils,
+    pub led: Led,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -60,6 +61,14 @@ pub struct Seuils {
     pub memoire_virtuelle: Vec<f64>,
     pub gpu_memoire: Vec<f64>,
     pub disque_espace: Vec<f64>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Led {
+    pub active: bool,
+    pub adresse: String,
+    pub intensite: f64,
 }
 
 impl Seuils {
@@ -111,6 +120,12 @@ impl Default for Seuils {
     }
 }
 
+impl Default for Led {
+    fn default() -> Self {
+        Led { active: false, adresse: "jdr-station.local".into(), intensite: 100.0 }
+    }
+}
+
 pub fn lire(texte: &str) -> Result<Config, String> {
     let cfg: Config = toml::from_str(texte).map_err(|e| e.to_string())?;
     let positifs = [
@@ -127,6 +142,12 @@ pub fn lire(texte: &str) -> Result<Config, String> {
     }
     if !(1.0..=8.0).contains(&cfg.personnage.taille) {
         return Err("[personnage] taille : un nombre de 1 à 8 est attendu.".into());
+    }
+    if !(1.0..=100.0).contains(&cfg.led.intensite) {
+        return Err("[led] intensite : un nombre de 1 à 100 est attendu.".into());
+    }
+    if cfg.led.adresse.is_empty() || cfg.led.adresse.contains(['/', ' ']) {
+        return Err("[led] adresse : un nom ou une adresse IP est attendu, sans « http:// ».".into());
     }
     for mesure in SURVEILLEES {
         let seuils = cfg.seuils.de(mesure);
@@ -162,6 +183,7 @@ mod tests {
     fn un_fichier_partiel_est_complete() {
         let cfg = lire("[seuils]\nram = [50]").unwrap();
         assert_eq!((cfg.seuils.ram, cfg.etats.occupe), (vec![50.0], 60.0));
+        assert!(!cfg.led.active); // un fichier d'avant la LED reste valable
     }
 
     #[test]
@@ -171,6 +193,8 @@ mod tests {
             ("[seuils]\nrame = [80]", "rame"),
             ("[capteurs]\nintervalle = 0", "nombre positif"),
             ("[personnage]\ntaille = 50", "de 1 à 8"),
+            ("[led]\nintensite = 0", "de 1 à 100"),
+            ("[led]\nadresse = \"http://jdr-station.local\"", "sans « http:// »"),
             ("[seuils", ""),
         ] {
             let erreur = lire(texte).unwrap_err();

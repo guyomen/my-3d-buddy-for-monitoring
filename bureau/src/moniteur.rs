@@ -15,10 +15,10 @@ const DUREE_PHRASE: f64 = 40.0; // secondes avant de dire autre chose quand rien
 
 #[derive(Clone, Serialize)]
 pub struct Instantane {
-    t: f64,
+    pub t: f64,
     #[serde(flatten)]
-    etat: Etat,
-    mesures: Mesures,
+    pub etat: Etat,
+    pub mesures: Mesures,
     releve: Option<Releve>,
     phrase: String,
     /// Problème de mémoire : les deux programmes qui en prennent le plus.

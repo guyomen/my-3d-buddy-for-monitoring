@@ -4,6 +4,7 @@ mod capteurs;
 mod config;
 mod etat;
 mod fenetres;
+mod led;
 mod memoire;
 mod moniteur;
 mod phrases;
@@ -30,6 +31,9 @@ fn main() {
             let (cfg, erreur) = config::charger(&dossier);
             let moniteur = moniteur::Moniteur::new(cfg.clone(), Box::new(memoire::Windows::new()));
             app.manage(moniteur.vue.clone());
+            if cfg.led.active {
+                led::demarrer(cfg.clone(), moniteur.vue.clone());
+            }
             moniteur.demarrer();
             fenetres::installer(app, dossier, cfg.personnage.taille, erreur)?;
             Ok(())

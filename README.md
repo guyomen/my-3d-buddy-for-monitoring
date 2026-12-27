@@ -37,6 +37,33 @@ qui l'a démarré. La mémoire virtuelle ne déclenche une alerte que si Windows
 Un seuil doit être dépassé 6 secondes de suite : les pointes sont ignorées. Les réglages, dont la taille du personnage, sont
 dans `%APPDATA%\Vigie\config.toml` (menu *Réglages…*) ; relancez la vigie après une modification.
 
+## Une LED qui suit la température (facultatif, pour bricoleurs)
+
+La vigie peut colorer une vraie LED, posée à côté du PC. Tout le reste marche sans elle. Il faut, au choix :
+
+- une carte ESP32 avec le projet [JDR-Station](https://github.com/guyomen/JDR-Station) ;
+- votre propre montage, s'il répond comme lui à ces deux adresses, décrites dans
+  [son protocole](https://github.com/guyomen/JDR-Station/blob/main/docs/protocol.md) :
+
+  | Requête | Effet |
+  |---|---|
+  | `GET /api/fix?r=0&g=0&b=255&live=1` | affiche la couleur, et l'éteint si rien n'arrive pendant 10 secondes |
+  | `GET /api/status` | ne change rien |
+
+  Les deux répondent l'état de la LED :
+  `{"mode":"fix","r":0,"g":0,"b":255,"live":true,"timeout":9.8}`, avec `"mode":"stop"` quand elle est éteinte.
+
+Dans les réglages, section `[led]`, mettez `active = true` et l'adresse du montage.
+
+| LED | Le PC |
+|---|---|
+| bleu, vert, jaune, rouge | de plus en plus chaud (paliers à 50, 60 et 70 °C avec les seuils d'origine) |
+| mauve | attention, trop chaud ; clignotant : alerte |
+| un éclair blanc toutes les 5 secondes | attention, mémoire ou disque presque plein ; blanc clignotant : alerte |
+| éteinte | capteurs introuvables, ou vigie fermée |
+
+Une couleur choisie à la main (`live` à `false`) est respectée. Pour rendre la LED à la vigie, éteignez-la.
+
 ## Compiler
 
 `compiler.bat` fabrique `Vigie.exe`. Il faut, une seule fois :
@@ -54,6 +81,8 @@ La version de bureau est dans `bureau/` : du Rust, et [Tauri](https://v2.tauri.a
 
 - `capteurs.rs` lit LibreHardwareMonitor, `etat.rs` compare aux seuils et en déduit l'humeur, `phrases.rs` choisit ce qu'elle
   dit (des phrases écrites d'avance, sans IA), `moniteur.rs` répète tout ça toutes les 2 secondes.
+- `led.rs` choisit la couleur de la LED et ne l'envoie que si elle change, ou pour la prolonger : la station l'éteint après
+  10 secondes sans nouvelles.
 - `memoire.rs` regroupe les processus de Windows par programme ou par projet.
 - `fenetres.rs` : la fenêtre flottante, le menu, et la souris. La page envoie la silhouette du personnage ; 25 fois par
   seconde, on regarde si la souris est dessus pour rendre la fenêtre cliquable ou traversable.
