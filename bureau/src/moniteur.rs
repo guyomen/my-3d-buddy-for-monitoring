@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const ECHECS_TOLERES: u32 = 2; // relevés manqués (PC très chargé) avant d'annoncer que les capteurs ont disparu
+const DUREE_FIGEE: f64 = 20.0; // secondes sans qu'aucun chiffre ne bouge : LibreHardwareMonitor est figé
 const DUREE_PROGRAMMES: f64 = 10.0; // secondes entre deux recherches de qui utilise la mémoire
 const DUREE_PHRASE: f64 = 40.0; // secondes avant de dire autre chose quand rien ne change
 
@@ -77,6 +78,8 @@ pub struct Moniteur {
     programmes: Vec<Programme>,
     age_programmes: f64,
     surveillant: Surveillant,
+    precedent: Option<Releve>,
+    age_releve: f64,
     echecs: u32,
     sujet: String,
     modele: &'static str,
@@ -105,6 +108,8 @@ impl Moniteur {
             age_programmes: DUREE_PROGRAMMES,
             surveillant: Surveillant::new(&cfg),
             vue: Vue { cfg, partage },
+            precedent: None,
+            age_releve: 0.0,
             echecs: 0,
             sujet: String::new(),
             modele: "",
@@ -113,7 +118,13 @@ impl Moniteur {
     }
 
     pub fn noter(&mut self, lecture: Result<Releve, String>) {
+        if let Ok(releve) = &lecture {
+            let fige = self.precedent.as_ref() == Some(releve);
+            self.age_releve = if fige { self.age_releve + self.vue.cfg.capteurs.intervalle } else { 0.0 };
+            self.precedent = Some(releve.clone());
+        }
         match lecture {
+            Ok(_) if self.age_releve >= DUREE_FIGEE => self.perdre_les_capteurs(),
             Ok(releve) => {
                 self.echecs = 0;
                 let mesures = capteurs::mesures(&releve);
@@ -131,11 +142,15 @@ impl Moniteur {
             Err(_) => {
                 self.echecs += 1;
                 if self.echecs > ECHECS_TOLERES || self.vue.ouvrir().dernier.releve.is_none() {
-                    self.surveillant = Surveillant::new(&self.vue.cfg);
-                    self.publier(Etat::simple("deconnecte"), Mesures::new(), None);
+                    self.perdre_les_capteurs();
                 }
             }
         }
+    }
+
+    fn perdre_les_capteurs(&mut self) {
+        self.surveillant = Surveillant::new(&self.vue.cfg);
+        self.publier(Etat::simple("deconnecte"), Mesures::new(), None);
     }
 
     fn publier(&mut self, etat: Etat, mesures: Mesures, releve: Option<Releve>) {
@@ -163,6 +178,10 @@ impl Moniteur {
     pub fn demarrer(mut self) {
         std::thread::spawn(move || {
             let c = self.vue.cfg.capteurs.clone();
+            // Une seule fois : si on le ferme ensuite, c'est voulu
+            if capteurs::lire(&c.url).is_err() {
+                capteurs::lancer();
+            }
             loop {
                 self.noter(capteurs::lire(&c.url).and_then(|arbre| capteurs::extraire(&arbre)));
                 std::thread::sleep(Duration::from_secs_f64(c.intervalle));
@@ -209,6 +228,18 @@ mod tests {
         assert_eq!(e["releve"]["disques"][0]["temperature"], 44.0);
         let h = serde_json::to_value(m.vue.historique()).unwrap();
         assert_eq!((h["points"].as_array().unwrap().len(), &h["points"][0]["cpu_temperature"]), (3, &93.0.into()));
+    }
+
+    #[test]
+    fn capteurs_figes() {
+        let mut m = moniteur(Config::default());
+        let etats = |m: &mut Moniteur, cpu: &str, n: usize| {
+            (0..n).for_each(|_| m.noter(extraire(&arbre(cpu, "63,2 %"))));
+            json(m)["etat"].clone()
+        };
+        assert_eq!(etats(&mut m, "50,0 °C", 10), "tranquille");
+        assert_eq!(etats(&mut m, "50,0 °C", 1), "deconnecte"); // 20 secondes sans le moindre changement
+        assert_eq!(etats(&mut m, "50,1 °C", 1), "tranquille");
     }
 
     #[test]

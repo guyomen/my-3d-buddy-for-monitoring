@@ -27,7 +27,7 @@ fn possibles(sujet: &str) -> &'static [&'static str] {
             "Tout le monde travaille ! Processeur {cpu_charge}, carte graphique {gpu_charge} ♪",
             "À fond, à fond ! Je surveille les températures.",
         ],
-        "deconnecte" => &["Je ne vois plus les capteurs… LibreHardwareMonitor est-il lancé ?"],
+        "deconnecte" => &["Je ne vois plus les capteurs… Clic droit sur moi pour relancer LibreHardwareMonitor."],
         "cpu_temperature:1" => &["Ouh, il fait chaud… Le processeur est à {cpu_temperature}."],
         "cpu_temperature:2" => {
             &["Ça brûle ! Processeur à {cpu_temperature} ! Ferme ce qui tourne à fond et vérifie les ventilateurs."]

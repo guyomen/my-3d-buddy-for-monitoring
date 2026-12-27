@@ -11,13 +11,18 @@ Double-cliquez sur `Vigie.exe` (s'il n'existe pas encore : `compiler.bat`, voir 
 - **Glisser** : la déplacer. Elle retient sa place.
 - **Survoler** : sa bulle, avec les températures du moment. Sinon, elle ne parle que quand quelque chose change.
 - **Cliquer** : les jauges et les courbes.
-- **Clic droit**, ou l'icône près de l'horloge : la cacher, la lancer avec Windows, les réglages, quitter.
+- **Clic droit**, ou l'icône près de l'horloge : la cacher, la lancer avec Windows, les réglages, quitter…
 
 Les clics à côté d'elle vont à la fenêtre du dessous.
 
-Il faut [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor), lancé **en administrateur**,
-avec *Options > Remote Web Server > Run*. C'est lui qui lit les capteurs ; la vigie le lit sur
-`http://127.0.0.1:8085/data.json` et n'a besoin d'aucun droit.
+Il faut [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases) : c'est lui qui lit les
+capteurs, et la vigie le lit sur `http://127.0.0.1:8085/data.json`. Une seule fois :
+
+1. Extrayez-le dans `C:\Program Files`, lancez-le **en administrateur** et acceptez le pilote PawnIO.
+2. Dans *Options*, cochez *Remote Web Server > Run*, *Start Minimized* et *Run On Windows Startup*.
+
+Ensuite, il démarre avec Windows. La vigie, qui n'a besoin d'aucun droit, le lance s'il ne répond pas quand elle démarre. S'il
+se fige, elle le dit : clic droit, *Relancer LibreHardwareMonitor*.
 
 ## Les humeurs
 

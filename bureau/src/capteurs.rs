@@ -4,6 +4,8 @@
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
+use std::os::windows::process::CommandExt;
+use std::process::Command;
 use std::time::Duration;
 
 pub type Mesures = BTreeMap<&'static str, Option<f64>>;
@@ -62,6 +64,30 @@ pub struct Disque {
 pub struct Ventilateur {
     pub nom: String,
     pub vitesse: f64,
+}
+
+/// La tâche planifiée que crée LibreHardwareMonitor avec son option « Run On Windows Startup ». Elle le lance en
+/// administrateur sans rien demander : la vigie, elle, n'a besoin d'aucun droit.
+const TACHE: &str = "LibreHardwareMonitor";
+
+fn tache(action: &str) -> bool {
+    const SANS_FENETRE: u32 = 0x0800_0000;
+    let mut commande = Command::new("schtasks.exe");
+    commande.args([action, "/tn", TACHE]).creation_flags(SANS_FENETRE);
+    commande.output().is_ok_and(|r| r.status.success())
+}
+
+/// Sans effet s'il tourne déjà. `false` si la tâche n'existe pas.
+pub fn lancer() -> bool {
+    tache("/run")
+}
+
+/// Le ferme d'abord : figé, il continue de répondre, avec de vieilles valeurs.
+pub fn relancer() -> bool {
+    if tache("/end") {
+        std::thread::sleep(Duration::from_secs(2)); // sinon Windows le croit encore ouvert
+    }
+    lancer()
 }
 
 pub fn lire(url: &str) -> Result<Value, String> {

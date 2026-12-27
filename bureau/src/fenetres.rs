@@ -1,4 +1,5 @@
 //! Le personnage flottant, la fenêtre des mesures, l'icône près de l'horloge.
+use crate::capteurs;
 use crate::moniteur::{Historique, Instantane, Vue};
 use serde::{Deserialize, Serialize};
 use std::{fs, path::PathBuf, sync::Mutex, time::Duration};
@@ -11,7 +12,10 @@ use tauri_plugin_autostart::ManagerExt;
 use windows_sys::Win32::Foundation::{POINT, RECT};
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
-use windows_sys::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetWindowRect, IsWindowVisible};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    GetCursorPos, GetWindowRect, IsWindowVisible, MB_ICONINFORMATION, MessageBoxW,
+};
+use windows_sys::w;
 
 const PERSONNAGE: &str = "personnage";
 const MESURES: &str = "mesures";
@@ -125,6 +129,17 @@ pub fn choix(app: &AppHandle, id: &str) {
             // La coche dit ce que Windows a vraiment enregistré
             let _ = app.state::<Bureau>().demarrage.set_checked(lanceur.is_enabled().unwrap_or(false));
         }
+        "capteurs" => {
+            std::thread::spawn(|| {
+                if !capteurs::relancer() {
+                    let texte =
+                        w!("Je ne peux pas le relancer : sa tâche planifiée est introuvable, ou refusée par Windows. \
+                        Dans LibreHardwareMonitor, cochez Options > Run On Windows Startup.");
+                    // SAFETY : deux textes constants, et pas de fenêtre parente
+                    unsafe { MessageBoxW(std::ptr::null_mut(), texte, w!("Vigie"), MB_ICONINFORMATION) };
+                }
+            });
+        }
         "reglages" => {
             let fichier = app.state::<Bureau>().dossier.join("config.toml");
             let _ = std::process::Command::new("notepad.exe").arg(fichier).spawn();
@@ -144,6 +159,7 @@ pub fn installer(app: &mut App, dossier: PathBuf, taille: f64, erreur: Option<St
             &ligne("mesures", "Voir les mesures")?,
             &ligne("visible", "Montrer ou cacher Miku")?,
             &demarrage,
+            &ligne("capteurs", "Relancer LibreHardwareMonitor")?,
             &ligne("reglages", "Réglages…")?,
             &PredefinedMenuItem::separator(app)?,
             &ligne("quitter", "Quitter")?,
