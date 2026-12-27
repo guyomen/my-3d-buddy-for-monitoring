@@ -12,7 +12,7 @@ const toile = $("personnage");
 
 const reglages = await invoke("reglages");
 toile.style.width = toile.style.height = `${64 * reglages.taille}px`;
-const personnage = creerPersonnage(toile);
+const personnage = creerPersonnage(toile, humeurDe(await invoke("etat")));
 
 // ---------------------------------------------------------------- la bulle
 let etat = null, sujet = null, finBulle = 0, survol = false;
@@ -32,7 +32,7 @@ function afficherBulle() {
 
 async function rafraichir() {
   etat = await invoke("etat");
-  const nouveau = etat.etat + (etat.problemes[0]?.mesure ?? "");
+  const nouveau = etat.personnage + etat.etat + (etat.problemes[0]?.mesure ?? "");
   if (nouveau !== sujet) {
     sujet = nouveau;
     finBulle = performance.now() + BAVARDAGE[etat.etat] * 1000;

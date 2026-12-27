@@ -107,9 +107,75 @@ impl Surveillant {
     }
 }
 
+const ECARTS: [f64; 3] = [-30.0, -20.0, -10.0]; // °C sous le seuil d'attention où commencent vert, jaune et rouge
+const LISSAGE: f64 = 10.0; // secondes : une pointe de chaleur ne change pas la couleur
+
+/// À quel point le PC est chaud, de 0 (bleu) à 3 (rouge) : la couleur des cheveux de Gabie et de la LED.
+pub struct Chaleur {
+    cfg: Config,
+    ecart: Option<f64>,
+    palier: usize,
+}
+
+impl Chaleur {
+    pub fn new(cfg: Config) -> Self {
+        Chaleur { cfg, ecart: None, palier: 0 }
+    }
+
+    pub fn observer(&mut self, mesures: &Mesures) -> Option<usize> {
+        // Comparer chaque pièce à son propre seuil permet de dire laquelle est la plus proche d'avoir trop chaud
+        let ecart = |m: &str| Some(mesures.get(m).copied().flatten()? - self.cfg.seuils.de(m).first()?);
+        let ecart = ["cpu_temperature", "gpu_temperature"].into_iter().filter_map(ecart).reduce(f64::max);
+        let oubli = (-self.cfg.capteurs.intervalle / LISSAGE).exp();
+        self.ecart = ecart.map(|e| e + (self.ecart.unwrap_or(e) - e) * oubli);
+        self.ecart.map(|e| {
+            let atteints = |marge: f64| ECARTS.iter().filter(|p| e >= **p - marge).count();
+            self.palier = self.palier.clamp(atteints(0.0), atteints(self.cfg.etats.marge));
+            self.palier
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn temperatures(cpu: f64, gpu: f64) -> Mesures {
+        Mesures::from([("cpu_temperature", Some(cpu)), ("gpu_temperature", Some(gpu))])
+    }
+
+    #[test]
+    fn la_piece_la_plus_chaude_donne_la_couleur() {
+        for (cpu, gpu, attendu) in [(45.0, 40.0, 0), (52.0, 40.0, 1), (52.0, 65.0, 2), (75.0, 65.0, 3), (85.0, 40.0, 3)]
+        {
+            let mut c = Chaleur::new(Config::default());
+            assert_eq!(c.observer(&temperatures(cpu, gpu)), Some(attendu), "{cpu} {gpu}");
+        }
+        assert_eq!(Chaleur::new(Config::default()).observer(&Mesures::new()), None);
+    }
+
+    #[test]
+    fn les_couleurs_suivent_les_seuils_regles() {
+        let mut cfg = Config::default();
+        (cfg.seuils.cpu_temperature, cfg.seuils.gpu_temperature) = (vec![95.0], vec![]);
+        // 33 °C de marge ; carte graphique non surveillée
+        assert_eq!(Chaleur::new(cfg).observer(&temperatures(62.0, 79.0)), Some(0));
+    }
+
+    #[test]
+    fn pas_de_va_et_vient_autour_d_un_seuil() {
+        let mut c = Chaleur::new(Config::default());
+        let mut suite = |valeurs: Vec<f64>| {
+            let mut vus: Vec<_> = valeurs.iter().map(|v| c.observer(&temperatures(*v, 40.0)).unwrap()).collect();
+            vus.dedup();
+            vus
+        };
+        assert_eq!(suite((0..200).map(|i| [58.0, 62.0, 59.0, 63.0][i % 4]).collect()), [1, 2]);
+        assert_eq!(suite(vec![57.0; 30]), [2]); // sous le seuil, mais pas assez
+        assert_eq!(suite(vec![55.0; 30]), [2, 1]);
+        assert_eq!(suite(vec![55.0, 78.0, 55.0, 55.0]), [1]); // une pointe
+        assert_eq!(suite(vec![78.0; 30]), [2, 3]); // une vraie montée, elle, se voit au relevé suivant
+    }
 
     fn suite(s: &mut Surveillant, n: usize, valeurs: &[(&'static str, f64)]) -> Etat {
         let mut m =

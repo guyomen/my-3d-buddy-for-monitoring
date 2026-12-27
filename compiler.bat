@@ -6,7 +6,7 @@ cargo build --release
 if errorlevel 1 goto echec
 copy /y target\release\vigie.exe ..\Vigie.exe >nul
 if errorlevel 1 (
-  echo Vigie.exe est en cours d'utilisation : clic droit sur Miku, Quitter, puis relancez ce fichier.
+  echo Vigie.exe est en cours d'utilisation : clic droit sur le personnage, Quitter, puis relancez ce fichier.
   goto echec
 )
 echo Vigie.exe est pret.

@@ -1,12 +1,28 @@
-// Fabrique icons/icon.ico à partir du dessin du personnage : node icones.mjs
+// Fabrique icons/icon.ico : node icones.mjs. Une longue-vue, pour l'application elle-même, quel que soit le personnage choisi.
 import { writeFileSync } from "node:fs";
-import { dessiner } from "../src/vigie/static/js/personnage.js";
+import { Calque, L } from "../src/vigie/static/js/dessin.js";
 
-const COTE = 48, X0 = 8, Y0 = 2;      // la tête et le haut des couettes
-const px = dessiner({ humeur: "tranquille", cause: "place", energie: 0 }, 3);
-const couleur = (x, y) => { const c = px[(y + Y0) * 64 + x + X0]; return c ? [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)) : null; };
+const TRAIT = "#2b1b33", LAITON = ["#ffd45e", "#f0ae2e", "#b06f1a"], CUIR = ["#b8694a", "#8f4632", "#5f2b25"], VERRE = ["#e9fbff", "#7fd6ff", "#3b9be6"];
+// Du plus fin au plus large : [début, fin, demi-largeur, couleurs [éclairée, normale, à l'ombre]]
+const TUBES = [[0, 6, 6.5, LAITON], [6, 21, 5, CUIR], [21, 26, 8.5, LAITON], [26, 42, 7.5, CUIR], [42, 49, 11.5, LAITON]];
 
-// Moyenne des pixels couverts : nette aux multiples de 48, lisse en dessous
+function longueVue() {
+  const c = new Calque(), x = 10, y = 53, angle = -Math.PI / 4;
+  c.troncons(x, y, angle, TUBES.flatMap(([a, b, demi, [clair, plein, sombre]]) => [[a, b, demi, plein], [a, b, -demi * 0.25, clair, -demi * 0.75], [a, b, demi, sombre, demi * 0.45]]));
+  // la lentille, vue de biais
+  const u = Math.SQRT1_2, cx = x + 49 * u, cy = y - 49 * u;
+  for (let j = 0; j < L; j++) for (let i = 0; i < L; i++) {
+    const loin = (i - cx) * u - (j - cy) * u, travers = (i - cx) * u + (j - cy) * u, r = Math.hypot(loin / 5.5, travers / 11.5);
+    if (r <= 1) c.point(i, j, r > 0.8 ? LAITON[2] : travers < -2 && loin < 1 ? VERRE[0] : travers > 5 ? VERRE[2] : VERRE[1]);
+  }
+  return c.cerner(TRAIT).px;
+}
+const px = longueVue(), pris = px.flatMap((c, i) => (c ? [[i % L, Math.floor(i / L)]] : []));
+const [gauche, haut] = [0, 1].map((k) => Math.min(...pris.map((p) => p[k]))), [droite, bas] = [0, 1].map((k) => Math.max(...pris.map((p) => p[k])));
+const COTE = Math.max(droite - gauche, bas - haut) + 1, X0 = gauche, Y0 = haut;      // au plus près du dessin
+const couleur = (x, y) => { const c = px[(y + Y0) * L + x + X0]; return c ? [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)) : null; };
+
+// Moyenne des pixels couverts
 function image(taille) {
   const pas = COTE / taille, n = 6, bgra = Buffer.alloc(taille * taille * 4);
   for (let y = 0; y < taille; y++) for (let x = 0; x < taille; x++) {

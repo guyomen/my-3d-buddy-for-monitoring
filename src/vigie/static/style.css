@@ -17,8 +17,8 @@
   --piste-attention: #fdeac2;
   --alerte: #dc3c3d;
   --piste-alerte: #f7d2d2;
-  --scene: #dff5f3;
-  --scene-sol: #c3e9e6;
+  --scene: #f8ebf1;
+  --scene-sol: #eed6e1;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -37,8 +37,8 @@
     --piste: #303030;
     --piste-attention: #4a3a12;
     --piste-alerte: #4d2020;
-    --scene: #17383d;
-    --scene-sol: #1f4b50;
+    --scene: #33222f;
+    --scene-sol: #452c3e;
   }
 }
 * { box-sizing: border-box; }

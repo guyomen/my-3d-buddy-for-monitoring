@@ -1,8 +1,15 @@
 # Vigie
 
-Mini Miku, un petit chibi en pixel art, flotte sur le bureau et surveille le PC : températures, charge, mémoire, disque.
-Elle fait la sieste quand il ne se passe rien, agite son poireau quand le PC travaille, transpire quand ça chauffe et
-panique quand c'est grave.
+Un petit personnage en pixel art flotte sur le bureau et surveille le PC : températures, charge, mémoire, disque. Sa couleur
+dit s'il a chaud : bleu, vert, jaune, rouge, puis mauve quand c'est trop.
+
+Il y en a deux, à choisir par un clic droit, *Personnage* :
+
+- **Gabie**, la petite vigie du grand mât, dont les cheveux changent de couleur ;
+- **Aurélie**, la méduse maître-nageuse, qui change de couleur tout entière.
+
+Elles font la sieste quand il ne se passe rien, s'agitent quand le PC travaille, transpirent quand ça chauffe, s'emmêlent quand
+la place manque et paniquent quand c'est grave.
 
 ## Lancer
 
@@ -91,9 +98,10 @@ La version de bureau est dans `bureau/` : du Rust, et [Tauri](https://v2.tauri.a
 - `memoire.rs` regroupe les processus de Windows par programme ou par projet.
 - `fenetres.rs` : la fenêtre flottante, le menu, et la souris. La page envoie la silhouette du personnage ; 25 fois par
   seconde, on regarde si la souris est dessus pour rendre la fenêtre cliquable ou traversable.
-- Les pages sont dans `src/vigie/static/`, partagées avec la version web. `js/personnage.js` dessine Miku ; le reste ne lui
-  parle que par `changer({ humeur, nom, cause, energie })` : un personnage 3D pourra la remplacer avec la même fonction.
-- `node bureau/icones.mjs` refait l'icône à partir du dessin.
+- Les pages sont dans `src/vigie/static/`, partagées avec la version web. `js/personnage.js` anime le personnage
+  choisi ; le reste ne lui parle que par `changer({ personnage, humeur, nom, cause, energie, chaleur })`.
+- Pour en ajouter un : un dessin dans `js/personnages/`, une ligne dans `js/personnage.js` et une dans `fenetres.rs`.
+- `node bureau/icones.mjs` refait l'icône de l'application, une longue-vue.
 
 ## Version web (Python)
 
@@ -111,6 +119,5 @@ Elle sert aussi à voir une humeur sans chauffer le PC : `http://127.0.0.1:5070/
 Le code est dans le domaine public ([Unlicense](LICENSE)) : faites-en ce que vous voulez, sans garantie. Il a été écrit avec
 une IA (Claude).
 
-Hatsune Miku appartient à Crypton Future Media. Le personnage est un dessin de fan, sans lien avec eux, et la licence ne
-couvre que le code. L'application est gratuite : si on vous la vend, ou si vous la trouvez ailleurs que sur
-[ce dépôt](https://github.com/guyomen/my-3d-buddy-for-monitoring), méfiez-vous.
+Gabie et Aurélie sont des personnages originaux, dessinés par le code du projet. L'application est gratuite : si on vous la vend, ou si vous
+la trouvez ailleurs que sur [ce dépôt](https://github.com/guyomen/my-3d-buddy-for-monitoring), méfiez-vous.

@@ -1,7 +1,7 @@
 //! La boucle de surveillance : relève les capteurs, en déduit l'état, garde l'historique des courbes.
 use crate::capteurs::{self, Mesures, Releve};
 use crate::config::Config;
-use crate::etat::{Etat, Surveillant};
+use crate::etat::{Chaleur, Etat, Surveillant};
 use crate::memoire::{self, Programme, Systeme};
 use crate::phrases;
 use serde::Serialize;
@@ -16,10 +16,11 @@ const DUREE_PHRASE: f64 = 40.0; // secondes avant de dire autre chose quand rien
 
 #[derive(Clone, Serialize)]
 pub struct Instantane {
-    pub t: f64,
+    t: f64,
     #[serde(flatten)]
     pub etat: Etat,
-    pub mesures: Mesures,
+    pub chaleur: Option<usize>,
+    mesures: Mesures,
     releve: Option<Releve>,
     phrase: String,
     /// Problème de mémoire : les deux programmes qui en prennent le plus.
@@ -78,6 +79,7 @@ pub struct Moniteur {
     programmes: Vec<Programme>,
     age_programmes: f64,
     surveillant: Surveillant,
+    chaleur: Chaleur,
     precedent: Option<Releve>,
     age_releve: f64,
     echecs: u32,
@@ -95,6 +97,7 @@ impl Moniteur {
         let dernier = Instantane {
             t: maintenant(),
             etat: Etat::simple("deconnecte"),
+            chaleur: None,
             mesures: Mesures::new(),
             releve: None,
             phrase: "J'allume les capteurs…".into(),
@@ -107,6 +110,7 @@ impl Moniteur {
             programmes: vec![],
             age_programmes: DUREE_PROGRAMMES,
             surveillant: Surveillant::new(&cfg),
+            chaleur: Chaleur::new(cfg.clone()),
             vue: Vue { cfg, partage },
             precedent: None,
             age_releve: 0.0,
@@ -165,6 +169,7 @@ impl Moniteur {
         let place = ((c.historique * 60.0 / c.intervalle).round() as usize).max(2);
         let gourmands = etat.problemes.first().and_then(|p| memoire::gourmands(&self.programmes, p.mesure));
         let programmes = self.programmes.clone();
+        let chaleur = self.chaleur.observer(&mesures); // sans mesures, il oublie et repart de zéro
         let mut p = self.vue.ouvrir();
         if releve.is_some() {
             p.points.push_back(Point { t, mesures: mesures.clone() });
@@ -172,7 +177,7 @@ impl Moniteur {
                 p.points.pop_front();
             }
         }
-        p.dernier = Instantane { t, etat, mesures, releve, phrase, gourmands, programmes };
+        p.dernier = Instantane { t, etat, chaleur, mesures, releve, phrase, gourmands, programmes };
     }
 
     pub fn demarrer(mut self) {
@@ -225,6 +230,7 @@ mod tests {
         assert_eq!((&e["etat"], &e["problemes"][0]["niveau"]), (&"alerte".into(), &2.into()));
         assert!(e["phrase"].as_str().unwrap().contains("93 °C"));
         assert_eq!((e["gourmands"].is_null(), &e["programmes"][0]["nom"]), (true, &"pnj".into()));
+        assert_eq!(e["chaleur"], 3);
         assert_eq!(e["releve"]["disques"][0]["temperature"], 44.0);
         let h = serde_json::to_value(m.vue.historique()).unwrap();
         assert_eq!((h["points"].as_array().unwrap().len(), &h["points"][0]["cpu_temperature"]), (3, &93.0.into()));

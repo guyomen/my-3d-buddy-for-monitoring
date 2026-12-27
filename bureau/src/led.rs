@@ -3,7 +3,7 @@
 //! Chaque couleur part avec « live=1 » : la station la garde en mémoire vive et l'éteint seule après 10 s sans nouvelles
 //! (vigie fermée, PC en veille). La vigie ne prend qu'une LED éteinte : la quitter la rend donc telle qu'elle était. Une
 //! couleur ou un effet choisi à la main n'est pas « live », c'est ainsi qu'on le reconnaît et qu'on n'y touche pas.
-use crate::{capteurs, capteurs::Mesures, config::Config, etat::Etat, moniteur::Vue};
+use crate::{capteurs, config::Config, etat::Etat, moniteur::Vue};
 use serde::Deserialize;
 use std::net::{SocketAddr, ToSocketAddrs};
 use std::time::{Duration, Instant};
@@ -11,11 +11,9 @@ use std::time::{Duration, Instant};
 type Rgb = [u8; 3];
 
 const CHALEUR: [Rgb; 4] = [[0, 0, 255], [0, 255, 0], [255, 255, 0], [255, 0, 0]]; // bleu, vert, jaune, rouge
-const PALIERS: [f64; 3] = [-30.0, -20.0, -10.0]; // °C sous le seuil d'attention où commencent vert, jaune et rouge
 const TROP_CHAUD: Rgb = [255, 0, 255]; // mauve
 const PLEIN: Rgb = [255; 3]; // blanc : un problème de mémoire ou de disque, pas de chaleur
 const NOIR: Rgb = [0; 3];
-const LISSAGE: f64 = 10.0; // secondes : une pointe de chaleur ne change pas la couleur
 const PAUSE: f64 = 5.0; // secondes avant de regarder si une LED prise par quelqu'un d'autre est libre
 const ATTENTE_MAX: f64 = 60.0; // secondes entre deux essais quand la station est éteinte
 
@@ -38,40 +36,17 @@ impl Signal {
     }
 }
 
-struct Couleurs {
-    cfg: Config,
-    ecart: Option<f64>,
-    palier: usize,
-    t: f64,
-}
-
-impl Couleurs {
-    fn new(cfg: Config) -> Self {
-        Couleurs { cfg, ecart: None, palier: 0, t: 0.0 }
-    }
-
-    /// Rien à montrer (`None`) quand les capteurs ont disparu : la LED s'éteint plutôt que de rassurer à tort.
-    fn choisir(&mut self, etat: &Etat, mesures: &Mesures, t: f64) -> Option<Signal> {
-        // Comparer chaque pièce à son propre seuil permet de dire laquelle est la plus proche d'avoir trop chaud
-        let ecart = |m: &str| Some(mesures.get(m).copied().flatten()? - self.cfg.seuils.de(m).first()?);
-        let ecart = ["cpu_temperature", "gpu_temperature"].into_iter().filter_map(ecart).reduce(f64::max);
-        let oubli = (-(t - self.t).max(0.0) / LISSAGE).exp();
-        self.t = t;
-        self.ecart = ecart.map(|e| e + (self.ecart.unwrap_or(e) - e) * oubli);
-        let chaleur = self.ecart.map(|e| {
-            let atteints = |marge: f64| PALIERS.iter().filter(|p| e >= **p - marge).count();
-            self.palier = self.palier.clamp(atteints(0.0), atteints(self.cfg.etats.marge));
-            CHALEUR[self.palier]
-        });
-        let Some(p) = etat.problemes.first() else { return chaleur.map(|c| Signal::fixe(0, c)) };
-        let chaud = p.mesure.ends_with("temperature") || p.mesure == "gpu_point_chaud";
-        Some(match (p.niveau, chaud) {
-            (1, true) => Signal::fixe(1, TROP_CHAUD),
-            // Peut durer des jours (disque presque plein) : la chaleur reste visible entre deux éclairs
-            (1, false) => Signal { gravite: 1, couleurs: [chaleur.unwrap_or(NOIR), PLEIN], durees: [4, 1] },
-            _ => Signal { gravite: 2, couleurs: [if chaud { TROP_CHAUD } else { PLEIN }, NOIR], durees: [1, 1] },
-        })
-    }
+/// Rien à montrer (`None`) quand les capteurs ont disparu : la LED s'éteint plutôt que de rassurer à tort.
+fn choisir(etat: &Etat, chaleur: Option<usize>) -> Option<Signal> {
+    let chaleur = chaleur.map(|palier| CHALEUR[palier]);
+    let Some(p) = etat.problemes.first() else { return chaleur.map(|c| Signal::fixe(0, c)) };
+    let chaud = p.mesure.ends_with("temperature") || p.mesure == "gpu_point_chaud";
+    Some(match (p.niveau, chaud) {
+        (1, true) => Signal::fixe(1, TROP_CHAUD),
+        // Peut durer des jours (disque presque plein) : la chaleur reste visible entre deux éclairs
+        (1, false) => Signal { gravite: 1, couleurs: [chaleur.unwrap_or(NOIR), PLEIN], durees: [4, 1] },
+        _ => Signal { gravite: 2, couleurs: [if chaud { TROP_CHAUD } else { PLEIN }, NOIR], durees: [1, 1] },
+    })
 }
 
 /// Réponse de la station à toutes les requêtes. `timeout` : secondes avant l'extinction d'une couleur « live ».
@@ -175,10 +150,10 @@ fn resoudre(adresse: &str) -> Result<SocketAddr, String> {
 pub fn demarrer(cfg: Config, vue: Vue) {
     std::thread::spawn(move || {
         let (mut station, intensite) = (Station::new(&cfg.led.adresse), cfg.led.intensite / 100.0);
-        let (mut couleurs, debut) = (Couleurs::new(cfg), Instant::now());
+        let debut = Instant::now();
         loop {
             let (i, t) = (vue.instantane(), debut.elapsed());
-            if let Some(signal) = couleurs.choisir(&i.etat, &i.mesures, i.t) {
+            if let Some(signal) = choisir(&i.etat, i.chaleur) {
                 let couleur = signal.a(t.as_secs()).map(|c| (f64::from(c) * intensite).round() as u8);
                 station.montrer(signal.gravite, couleur, t.as_secs_f64());
             }
@@ -201,59 +176,8 @@ mod tests {
     const JAUNE: Rgb = CHALEUR[2];
     const ROUGE: Rgb = CHALEUR[3];
 
-    fn mesures(cpu: f64, gpu: f64) -> Mesures {
-        Mesures::from([("cpu_temperature", Some(cpu)), ("gpu_temperature", Some(gpu))])
-    }
-
     fn probleme(mesure: &'static str, niveau: usize) -> Etat {
         Etat { problemes: vec![Probleme { mesure, niveau }], ..Etat::simple("attention") }
-    }
-
-    /// Les couleurs successives pour une suite de températures relevées toutes les 2 secondes.
-    fn suite(c: &mut Couleurs, temperatures: impl IntoIterator<Item = f64>) -> Vec<Rgb> {
-        let calme = Etat::simple("tranquille");
-        let mut vues = vec![];
-        for v in temperatures {
-            let couleur = c.choisir(&calme, &mesures(v, 40.0), c.t + 2.0).unwrap().a(0);
-            if vues.last() != Some(&couleur) {
-                vues.push(couleur);
-            }
-        }
-        vues
-    }
-
-    #[test]
-    fn la_piece_la_plus_chaude_donne_la_couleur() {
-        for (cpu, gpu, attendu) in [
-            (45.0, 40.0, BLEU),
-            (52.0, 40.0, VERT),
-            (52.0, 65.0, JAUNE),
-            (75.0, 65.0, ROUGE),
-            (85.0, 40.0, ROUGE), // le mauve attend que l'humeur passe à « attention »
-        ] {
-            let mut c = Couleurs::new(Config::default());
-            let signal = c.choisir(&Etat::simple("tranquille"), &mesures(cpu, gpu), 2.0);
-            assert_eq!(signal, Some(Signal::fixe(0, attendu)), "{cpu} {gpu}");
-        }
-    }
-
-    #[test]
-    fn les_couleurs_suivent_les_seuils_regles() {
-        let mut cfg = Config::default();
-        (cfg.seuils.cpu_temperature, cfg.seuils.gpu_temperature) = (vec![95.0], vec![]);
-        let mut c = Couleurs::new(cfg);
-        let signal = c.choisir(&Etat::simple("tranquille"), &mesures(62.0, 79.0), 2.0);
-        assert_eq!(signal, Some(Signal::fixe(0, BLEU))); // 33 °C de marge ; carte graphique non surveillée
-    }
-
-    #[test]
-    fn pas_de_va_et_vient_autour_d_un_seuil() {
-        let mut c = Couleurs::new(Config::default());
-        assert_eq!(suite(&mut c, (0..200).map(|i| [58.0, 62.0, 59.0, 63.0][i % 4])), [VERT, JAUNE]);
-        assert_eq!(suite(&mut c, [57.0; 30]), [JAUNE]); // sous le seuil, mais pas assez
-        assert_eq!(suite(&mut c, [55.0; 30]), [JAUNE, VERT]);
-        assert_eq!(suite(&mut c, [55.0, 78.0, 55.0, 55.0]), [VERT]); // une pointe
-        assert_eq!(suite(&mut c, [78.0; 30]), [JAUNE, ROUGE]); // une vraie montée, elle, se voit au relevé suivant
     }
 
     #[test]
@@ -264,10 +188,12 @@ mod tests {
             (probleme("gpu_point_chaud", 2), [TROP_CHAUD, NOIR, TROP_CHAUD, NOIR, TROP_CHAUD, NOIR]),
             (probleme("ram", 2), [PLEIN, NOIR, PLEIN, NOIR, PLEIN, NOIR]),
         ] {
-            let signal = Couleurs::new(Config::default()).choisir(&etat, &mesures(45.0, 40.0), 2.0).unwrap();
+            let signal = choisir(&etat, Some(0)).unwrap();
             assert_eq!([0, 1, 2, 3, 4, 5].map(|s| signal.a(s)), attendu, "{etat:?}");
         }
-        assert_eq!(Couleurs::new(Config::default()).choisir(&Etat::simple("deconnecte"), &Mesures::new(), 2.0), None);
+        // Le mauve attend que l'humeur passe à « attention »
+        assert_eq!(choisir(&Etat::simple("tranquille"), Some(3)), Some(Signal::fixe(0, ROUGE)));
+        assert_eq!(choisir(&Etat::simple("deconnecte"), None), None);
     }
 
     /// Une fausse station : mêmes réponses que le firmware, sans l'extinction automatique.

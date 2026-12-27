@@ -3,7 +3,7 @@ use crate::capteurs;
 use crate::moniteur::{Historique, Instantane, Vue};
 use serde::{Deserialize, Serialize};
 use std::{fs, path::PathBuf, sync::Mutex, time::Duration};
-use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
+use tauri::menu::{CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{
     App, AppHandle, Emitter, Manager, PhysicalPosition, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Wry,
@@ -19,6 +19,8 @@ use windows_sys::w;
 
 const PERSONNAGE: &str = "personnage";
 const MESURES: &str = "mesures";
+/// Les mêmes clés que dans js/personnage.js. Le premier est celui d'origine.
+const PERSONNAGES: [(&str, &str); 2] = [("gabie", "Gabie, la petite vigie"), ("aurelie", "Aurélie, la méduse")];
 const LARGEUR_MIN: f64 = 270.0; // la bulle doit rester lisible avec un petit personnage
 const HAUTEUR_BULLE: f64 = 165.0;
 
@@ -52,13 +54,23 @@ pub struct Bureau {
     masque: Mutex<Masque>,
     menu: Menu<Wry>,
     demarrage: CheckMenuItem<Wry>,
+    personnages: Vec<(&'static str, CheckMenuItem<Wry>)>,
+    personnage: Mutex<&'static str>,
+}
+
+#[derive(Serialize)]
+pub struct Affichage {
+    #[serde(flatten)]
+    instantane: Instantane,
+    personnage: &'static str,
 }
 
 // ---------------------------------------------------------------- commandes appelées par les pages
 
 #[tauri::command]
-pub fn etat(vue: State<'_, Vue>) -> Instantane {
-    vue.instantane()
+pub fn etat(vue: State<'_, Vue>, bureau: State<'_, Bureau>) -> Affichage {
+    let personnage = *bureau.personnage.lock().unwrap_or_else(|e| e.into_inner());
+    Affichage { instantane: vue.instantane(), personnage }
 }
 
 #[tauri::command]
@@ -145,19 +157,37 @@ pub fn choix(app: &AppHandle, id: &str) {
             let _ = std::process::Command::new("notepad.exe").arg(fichier).spawn();
         }
         "quitter" => app.exit(0),
-        _ => {}
+        _ => changer_de_personnage(&app.state::<Bureau>(), id),
     }
+}
+
+/// Les pages le voient à leur prochaine lecture de l'état, dans la seconde.
+fn changer_de_personnage(bureau: &Bureau, id: &str) {
+    let Some((cle, _)) = PERSONNAGES.iter().find(|(cle, _)| *cle == id) else { return };
+    *bureau.personnage.lock().unwrap_or_else(|e| e.into_inner()) = cle;
+    for (autre, ligne) in &bureau.personnages {
+        let _ = ligne.set_checked(autre == cle);
+    }
+    let _ = fs::write(bureau.dossier.join("personnage.txt"), cle);
 }
 
 pub fn installer(app: &mut App, dossier: PathBuf, taille: f64, erreur: Option<String>) -> tauri::Result<()> {
     let ligne = |id: &str, texte: &str| MenuItem::with_id(app, id, texte, true, None::<&str>);
     let actif = app.autolaunch().is_enabled().unwrap_or(false);
     let demarrage = CheckMenuItem::with_id(app, "demarrage", "Lancer avec Windows", true, actif, None::<&str>)?;
+    let garde = fs::read_to_string(dossier.join("personnage.txt")).unwrap_or_default();
+    let choisi = PERSONNAGES.iter().find(|(cle, _)| *cle == garde.trim()).unwrap_or(&PERSONNAGES[0]).0;
+    let mut personnages = vec![];
+    for (cle, nom) in PERSONNAGES {
+        personnages.push((cle, CheckMenuItem::with_id(app, cle, nom, true, cle == choisi, None::<&str>)?));
+    }
+    let lignes: Vec<_> = personnages.iter().map(|(_, ligne)| ligne as &dyn IsMenuItem<Wry>).collect();
     let menu = Menu::with_items(
         app,
         &[
             &ligne("mesures", "Voir les mesures")?,
-            &ligne("visible", "Montrer ou cacher Miku")?,
+            &ligne("visible", "Montrer ou cacher le personnage")?,
+            &Submenu::with_items(app, "Personnage", true, &lignes)?,
             &demarrage,
             &ligne("capteurs", "Relancer LibreHardwareMonitor")?,
             &ligne("reglages", "Réglages…")?,
@@ -182,10 +212,12 @@ pub fn installer(app: &mut App, dossier: PathBuf, taille: f64, erreur: Option<St
         masque: Mutex::default(),
         menu,
         demarrage,
+        personnages,
+        personnage: Mutex::new(choisi),
     });
 
     let f = WebviewWindowBuilder::new(app, PERSONNAGE, WebviewUrl::App("compagnon.html".into()))
-        .title("Mini Miku")
+        .title("Personnage de la vigie")
         .inner_size((64.0 * taille).max(LARGEUR_MIN), 64.0 * taille + HAUTEUR_BULLE)
         .transparent(true)
         .decorations(false)
@@ -274,6 +306,16 @@ fn suivre_souris(f: WebviewWindow, fichier: PathBuf, mut ecrite: (i32, i32)) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chaque_personnage_du_menu_est_dessine() {
+        let pages = concat!(env!("CARGO_MANIFEST_DIR"), "/../src/vigie/static/js");
+        let liste = fs::read_to_string(format!("{pages}/personnage.js")).unwrap();
+        for (cle, _) in PERSONNAGES {
+            assert!(liste.contains(&format!("\"./personnages/{cle}.js\"")), "{cle}");
+            assert!(fs::exists(format!("{pages}/personnages/{cle}.js")).unwrap(), "{cle}");
+        }
+    }
 
     #[test]
     fn le_masque_suit_les_pixels() {
