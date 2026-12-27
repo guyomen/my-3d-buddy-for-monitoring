@@ -163,7 +163,8 @@ Elle sert aussi à voir une humeur sans chauffer le PC : `http://127.0.0.1:5070/
 
 GitHub les relance à chaque envoi (`.github/workflows/ci.yml`). Pour publier une version : changez son numéro dans
 `bureau/Cargo.toml` et `pyproject.toml`, lancez les tests (ils mettent à jour les deux fichiers `.lock`), puis envoyez le tag,
-`v1.2.3` par exemple. GitHub fabrique alors l'installateur, l'essaie et crée la release.
+`v1.2.3` par exemple. GitHub fabrique alors l'installateur, l'essaie et crée la release, avec le texte de
+`.github/release.md`.
 
 ## Licence
 

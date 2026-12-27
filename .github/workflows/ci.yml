@@ -63,12 +63,6 @@ jobs:
       - name: Créer la release
         env:
           GH_TOKEN: ${{ github.token }}
-          NOTES: |
-            Téléchargez **Vigie-setup.exe** et lancez-le. Il n'est pas signé : si Windows affiche un avertissement, cliquez sur *Informations complémentaires*, puis *Exécuter quand même*.
-
-            L'installateur propose aussi LibreHardwareMonitor, qui lit les capteurs. Quand celui-ci demande d'installer PawnIO, son pilote, répondez *OK*. [En savoir plus](https://github.com/${{ github.repository }}#librehardwaremonitor).
-
-            Mini Miku : *This software features an adaptation of Hatsune Miku, © Crypton Future Media, Inc. 2007, licensed under a [CC BY-NC](https://creativecommons.org/licenses/by-nc/3.0/).*
         run: |
           $titre = "Vigie " + $env:GITHUB_REF_NAME.TrimStart("v")
-          gh release create $env:GITHUB_REF_NAME Vigie-setup.exe --verify-tag --title $titre --notes $env:NOTES --generate-notes
+          gh release create $env:GITHUB_REF_NAME Vigie-setup.exe --verify-tag --title $titre --notes-file .github/release.md --generate-notes
