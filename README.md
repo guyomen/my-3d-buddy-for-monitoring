@@ -71,3 +71,12 @@ Elle sert aussi à voir une humeur sans chauffer le PC : `http://127.0.0.1:5070/
 
 - `cargo test` et `cargo clippy --all-targets`, dans `bureau/`
 - `uv run --extra dev pytest` et `uv run --extra dev ruff check .`
+
+## Licence
+
+Le code est dans le domaine public ([Unlicense](LICENSE)) : faites-en ce que vous voulez, sans garantie. Il a été écrit avec
+une IA (Claude).
+
+Hatsune Miku appartient à Crypton Future Media. Le personnage est un dessin de fan, sans lien avec eux, et la licence ne
+couvre que le code. L'application est gratuite : si on vous la vend, ou si vous la trouvez ailleurs que sur
+[ce dépôt](https://github.com/guyomen/my-3d-buddy-for-monitoring), méfiez-vous.
