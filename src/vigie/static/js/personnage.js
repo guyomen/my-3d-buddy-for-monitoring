@@ -1,5 +1,5 @@
 // Le personnage choisi, animé : un dessin en 2D, ou un modèle 3D ajouté par l'utilisateur. Le reste de la page ne connaît que
-// changer({ personnage, humeur, nom, cause, energie, chaleur }).
+// changer({ personnage, humeur, nom, cause, energie, chaleur, ecart }), voir humeurs.js.
 import { CHALEUR, ETEINT, H, L } from "./dessin.js";
 import * as aurelie from "./personnages/aurelie.js";
 import * as gabie from "./personnages/gabie.js";
@@ -99,5 +99,8 @@ export function creerPersonnage(toile, etat = INCONNU) {
     /** La toile visible, avec une image dedans : celle d'un modèle 3D se vide après l'affichage. */
     image() { modele?.dessiner(); return modele?.toile ?? toile; },
     get erreur() { return erreur; },
+    /** La souris a bougé, ou on déplace le personnage : seuls les modèles 3D réagissent. */
+    regarder(x, y) { modele?.regarder(x, y); },
+    porter() { modele?.porter(); },
   };
 }

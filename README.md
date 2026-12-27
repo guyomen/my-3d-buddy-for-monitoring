@@ -38,7 +38,8 @@ se fige, elle le dit : clic droit, *Relancer LibreHardwareMonitor*.
 ## Personnages en 3D
 
 Clic droit, *Personnage*, *Ajouter un modèle 3D…* : choisissez un fichier `.vrm`, il apparaît aussitôt et reste dans le menu. Il
-garde ses couleurs ; la température se lit à la lueur qui l'entoure.
+garde ses couleurs ; la température se lit à la lueur qui l'entoure. Il change de pose, s'étire, danse quand le PC travaille, et
+suit la souris des yeux. Si ses jambes se touchent : *Écart des pieds*, retenu pour chaque modèle.
 
 Aucun modèle n'est fourni ici. Où en trouver :
 
@@ -123,10 +124,10 @@ La version de bureau est dans `bureau/` : du Rust, et [Tauri](https://v2.tauri.a
 - `fenetres.rs` : la fenêtre flottante, le menu, et la souris. La page envoie la silhouette du personnage ; 25 fois par
   seconde, on regarde si la souris est dessus pour rendre la fenêtre cliquable ou traversable.
 - Les pages sont dans `src/vigie/static/`, partagées avec la version web. `js/personnage.js` anime le personnage
-  choisi ; le reste ne lui parle que par `changer({ personnage, humeur, nom, cause, energie, chaleur })`.
+  choisi ; le reste ne lui parle que par `changer({ personnage, humeur, chaleur, … })`.
 - Pour ajouter un dessin : un fichier dans `js/personnages/`, une ligne dans `js/personnage.js` et une dans `fenetres.rs`.
 - `js/modele/` affiche les modèles 3D, avec [three.js](https://threejs.org/) et [three-vrm](https://github.com/pixiv/three-vrm).
-  Les mouvements sont écrits en code, d'après les mesures du modèle. `modeles.rs` contrôle et range les fichiers.
+  Les mouvements sont écrits en code, dans `mouvements.js`, d'après les mesures du modèle. `modeles.rs` contrôle et range les fichiers.
 - `node bureau/icones.mjs` refait l'icône de l'application, une longue-vue.
 
 ## Version web (Python)

@@ -2,6 +2,7 @@
 use crate::moniteur::{Historique, Instantane, Vue};
 use crate::{capteurs, modeles};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::{fs, os::windows::ffi::OsStrExt, path::PathBuf, sync::Mutex, time::Duration};
 use tauri::ipc::Response;
 use tauri::menu::{CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
@@ -30,6 +31,15 @@ const AIDE_MODELES: &str = "https://github.com/guyomen/my-3d-buddy-for-monitorin
 /// Clé, nom dans le menu, et pixels d'écran pour un pixel du dessin (64×64).
 const TAILLES: [(&str, &str, u32); 4] =
     [("petite", "Petite", 2), ("normale", "Normale", 3), ("grande", "Grande", 4), ("geante", "Géante", 6)];
+/// Clé, nom dans le menu, et de combien on écarte chaque pied d'un modèle 3D, en centièmes de sa hauteur.
+const PIEDS: [(&str, &str, i32); 5] = [
+    ("pieds-serres", "Serrés", -2),
+    ("pieds-normal", "Normal", 0),
+    ("pieds-ecartes", "Un peu écartés", 2),
+    ("pieds-ecartes-2", "Écartés", 4),
+    ("pieds-ecartes-3", "Très écartés", 7),
+];
+const LARGEUR_3D: f64 = 1.4; // pour une hauteur de 1 ; la même que dans compagnon.css
 const LARGEUR_MIN: f64 = 270.0; // la bulle doit rester lisible avec un petit personnage
 const HAUTEUR_BULLE: f64 = 165.0; // la même que dans compagnon.css
 
@@ -62,21 +72,33 @@ pub struct Reglages {
 struct Choix {
     personnage: String,
     taille: u32,
+    /// L'écart des pieds de chaque modèle 3D, s'il n'est pas normal.
+    pieds: BTreeMap<String, i32>,
 }
 
 impl Default for Choix {
     fn default() -> Self {
-        Choix { personnage: "gabie".into(), taille: 3 }
+        Choix { personnage: "gabie".into(), taille: 3, pieds: BTreeMap::new() }
     }
 }
 
 impl Choix {
-    /// `false` si ce n'est ni un personnage, ni une taille.
+    fn en_3d(&self) -> bool {
+        self.personnage.starts_with(MODELE)
+    }
+
+    fn pieds(&self) -> i32 {
+        self.pieds.get(&self.personnage).copied().unwrap_or(0)
+    }
+
+    /// `false` si ce n'est ni un personnage, ni une taille, ni un écart des pieds.
     fn appliquer(&mut self, id: &str) -> bool {
         if id.starts_with(MODELE) || PERSONNAGES.iter().any(|(cle, _)| *cle == id) {
             self.personnage = id.into();
         } else if let Some((.., taille)) = TAILLES.iter().find(|(cle, ..)| *cle == id) {
             self.taille = *taille;
+        } else if let Some((.., ecart)) = PIEDS.iter().find(|(cle, ..)| *cle == id) {
+            self.pieds.insert(self.personnage.clone(), *ecart);
         } else {
             return false;
         }
@@ -84,7 +106,9 @@ impl Choix {
     }
 
     fn coche(&self, id: &str) -> bool {
-        self.personnage == id || TAILLES.iter().any(|(cle, _, taille)| *cle == id && *taille == self.taille)
+        self.personnage == id
+            || TAILLES.iter().any(|(cle, _, taille)| *cle == id && *taille == self.taille)
+            || PIEDS.iter().any(|(cle, _, ecart)| *cle == id && *ecart == self.pieds())
     }
 }
 
@@ -96,7 +120,9 @@ pub struct Bureau {
     demarrage: CheckMenuItem<Wry>,
     choix: Mutex<Choix>,
     personnages: Submenu<Wry>,
-    tailles: Vec<CheckMenuItem<Wry>>,
+    pieds: Submenu<Wry>,
+    /// Les lignes des sous-menus Taille et Écart des pieds.
+    lignes: Vec<CheckMenuItem<Wry>>,
 }
 
 impl Bureau {
@@ -110,14 +136,15 @@ pub struct Affichage {
     #[serde(flatten)]
     instantane: Instantane,
     personnage: String,
+    pieds: i32,
 }
 
 // ---------------------------------------------------------------- commandes appelées par les pages
 
 #[tauri::command]
 pub fn etat(vue: State<'_, Vue>, bureau: State<'_, Bureau>) -> Affichage {
-    let personnage = bureau.choix.lock().unwrap_or_else(|e| e.into_inner()).personnage.clone();
-    Affichage { instantane: vue.instantane(), personnage }
+    let choix = bureau.choix.lock().unwrap_or_else(|e| e.into_inner());
+    Affichage { instantane: vue.instantane(), personnage: choix.personnage.clone(), pieds: choix.pieds() }
 }
 
 /// Le fichier .vrm, en octets.
@@ -287,7 +314,8 @@ fn choisir(app: &AppHandle, id: &str) {
     for ligne in bureau.personnages.items().unwrap_or_default().iter().filter_map(|l| l.as_check_menuitem()) {
         let _ = ligne.set_checked(choix.coche(ligne.id().as_ref()));
     }
-    for ligne in &bureau.tailles {
+    let _ = bureau.pieds.set_enabled(choix.en_3d());
+    for ligne in &bureau.lignes {
         let _ = ligne.set_checked(choix.coche(ligne.id().as_ref()));
     }
     if let Ok(texte) = serde_json::to_string(&choix) {
@@ -300,7 +328,7 @@ fn choisir(app: &AppHandle, id: &str) {
 
 fn dimensions(taille: u32) -> LogicalSize<f64> {
     let cote = f64::from(64 * taille);
-    LogicalSize::new(cote.max(LARGEUR_MIN), cote + HAUTEUR_BULLE)
+    LogicalSize::new((cote * LARGEUR_3D).max(LARGEUR_MIN), cote + HAUTEUR_BULLE)
 }
 
 /// Les pieds restent où ils sont, sauf si le personnage sortait de l'écran. La page suit la taille de sa fenêtre.
@@ -331,14 +359,20 @@ pub fn installer(app: &mut App, dossier: PathBuf, erreur: Option<String>) -> tau
     let personnages = Submenu::new(app, "Personnage", true)?;
     let coche = |id: &str, nom: &str| CheckMenuItem::with_id(app, id, nom, true, choix.coche(id), None::<&str>);
     let tailles = TAILLES.iter().map(|(cle, nom, _)| coche(cle, nom)).collect::<Result<Vec<_>, _>>()?;
-    let lignes: Vec<_> = tailles.iter().map(|ligne| ligne as &dyn IsMenuItem<Wry>).collect();
+    let ecarts = PIEDS.iter().map(|(cle, nom, _)| coche(cle, nom)).collect::<Result<Vec<_>, _>>()?;
+    let sous_menu = |titre: &str, actif: bool, lignes: &[CheckMenuItem<Wry>]| {
+        let lignes: Vec<_> = lignes.iter().map(|ligne| ligne as &dyn IsMenuItem<Wry>).collect();
+        Submenu::with_items(app, titre, actif, &lignes)
+    };
+    let pieds = sous_menu("Écart des pieds", choix.en_3d(), &ecarts)?;
     let menu = Menu::with_items(
         app,
         &[
             &ligne("mesures", "Voir les mesures")?,
             &ligne("visible", "Montrer ou cacher le personnage")?,
             &personnages,
-            &Submenu::with_items(app, "Taille", true, &lignes)?,
+            &sous_menu("Taille", true, &tailles)?,
+            &pieds,
             &demarrage,
             &ligne("capteurs", "Relancer LibreHardwareMonitor")?,
             &ligne("reglages", "Réglages…")?,
@@ -364,7 +398,8 @@ pub fn installer(app: &mut App, dossier: PathBuf, erreur: Option<String>) -> tau
         menu,
         demarrage,
         personnages,
-        tailles,
+        pieds,
+        lignes: [tailles, ecarts].concat(),
         choix: Mutex::new(choix.clone()),
     });
     remplir_personnages(app.handle(), &app.state::<Bureau>())?;
@@ -421,6 +456,7 @@ fn suivre_souris(f: WebviewWindow, fichier: PathBuf, mut ecrite: (i32, i32)) -> 
     let fenetre = f.hwnd()?.0 as isize;
     std::thread::spawn(move || {
         let (mut dessus, mut precedente, mut stable) = (false, ecrite, 0);
+        let (mut vue, mut tours) = (None, 0u8);
         loop {
             std::thread::sleep(Duration::from_millis(40));
             let hwnd = fenetre as _;
@@ -435,6 +471,7 @@ fn suivre_souris(f: WebviewWindow, fichier: PathBuf, mut ecrite: (i32, i32)) -> 
             };
             // Bouton enfoncé : un déplacement est en cours (d'elle, ou de quelque chose qui passe au-dessus)
             if !lu || appuye || echelle <= 0.0 {
+                vue = None;
                 continue;
             }
             let (x, y) = ((souris.x - cadre.left) as f64 / echelle, (souris.y - cadre.top) as f64 / echelle);
@@ -442,6 +479,16 @@ fn suivre_souris(f: WebviewWindow, fichier: PathBuf, mut ecrite: (i32, i32)) -> 
             if touche != dessus && f.set_ignore_cursor_events(!touche).is_ok() {
                 dessus = touche;
                 let _ = f.emit_to(PERSONNAGE, "survol", touche);
+            }
+            // Un modèle 3D suit la souris des yeux : 8 fois par seconde suffisent
+            tours = (tours + 1) % 3;
+            if tours == 0 && vue != Some((souris.x, souris.y)) {
+                vue = Some((souris.x, souris.y));
+                let bureau = f.state::<Bureau>();
+                let en_3d = bureau.choix.lock().unwrap_or_else(|e| e.into_inner()).en_3d();
+                if en_3d {
+                    let _ = f.emit_to(PERSONNAGE, "souris", (x, y));
+                }
             }
             let position = (cadre.left, cadre.top);
             stable = if position == precedente { stable + 1 } else { 0 };
@@ -476,14 +523,24 @@ mod tests {
         let mut choix: Choix = serde_json::from_str(r#"{"personnage":"aurelie"}"#).unwrap();
         assert_eq!(choix.taille, 3);
         assert!(choix.appliquer("miku") && choix.appliquer("grande") && !choix.appliquer("quitter"));
-        let ids = PERSONNAGES.iter().map(|p| p.0).chain(TAILLES.iter().map(|t| t.0));
-        assert_eq!(ids.filter(|id| choix.coche(id)).collect::<Vec<_>>(), ["miku", "grande"]);
+        let coches = |choix: &Choix| {
+            let ids =
+                PERSONNAGES.iter().map(|p| p.0).chain(TAILLES.iter().map(|t| t.0)).chain(PIEDS.iter().map(|p| p.0));
+            ids.filter(|id| choix.coche(id)).collect::<Vec<_>>()
+        };
+        assert_eq!(coches(&choix), ["miku", "grande", "pieds-normal"]);
+        // L'écart des pieds est propre à chaque modèle
+        assert!(!choix.en_3d() && choix.appliquer("modele:A") && choix.appliquer("pieds-ecartes") && choix.en_3d());
+        assert_eq!(coches(&choix), ["grande", "pieds-ecartes"]);
+        assert!(choix.appliquer("modele:B"));
+        assert_eq!((choix.pieds(), choix.pieds.get("modele:A")), (0, Some(&2)));
     }
 
     #[test]
     fn la_page_laisse_la_meme_place_a_la_bulle() {
         let css = include_str!("../../src/vigie/static/compagnon.css");
         assert!(css.contains(&format!("height: calc(100vh - {HAUTEUR_BULLE}px)")));
+        assert!(css.contains(&format!("aspect-ratio: {LARGEUR_3D};")));
     }
 
     #[test]

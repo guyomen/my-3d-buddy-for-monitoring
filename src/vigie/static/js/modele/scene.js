@@ -4,11 +4,11 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { VRMLoaderPlugin, VRMUtils } from "@pixiv/three-vrm";
 import { Corps } from "./corps.js";
-import { Ressort, flot, hasard, v3 } from "./squelette.js";
+import { Ressort, hasard, v3 } from "./squelette.js";
 
 const IMAGES_PAR_SECONDE = 25, TEXTURE_MAX = 512, CHAMP = 24;
+const PIEDS = -0.05;                           // le bas de l'image, sous les pieds, en hauteurs de personnage
 const DEMI_CHAMP = Math.tan(THREE.MathUtils.degToRad(CHAMP / 2));
-const COUCOU = [40, 120];                      // secondes entre deux signes de la main, quand tout va bien
 
 function textures(racine) {
   const vues = new Set();
@@ -57,49 +57,55 @@ export async function creerModele(toile, octets) {
   if (vrm.lookAt) vrm.lookAt.target = cible;
 
   const reduit = matchMedia("(prefers-reduced-motion: reduce)"), recul = new Ressort(0, 1.4, 1), suivi = new Ressort(0, 0.9, 1);
-  const visage = v3(0, m.oeil.y, m.faceZ), saccade = { x: 0, y: 0, prochaine: 1 };
-  let humeur = null, energie = 0, t = 0, coucou = 2;
+  const visage = v3(0, m.oeil.y, m.faceZ), saccade = { x: 0, y: 0, prochaine: 1 }, ailleurs = v3(0, 0, 1);
+  const souris = { x: 0, y: 0, t: -100, k: new Ressort(0, 1.1, 1), vue: v3(0, 0, 0) };
+  let humeur = "tranquille", energie = 0, ecart = 0, t = 0, cote = 1;
 
   function cadrer(dt) {
     // Les pieds en bas de l'image ; en alerte, la place des bras levés et du saut
-    const haut = m.sommet * 1.03, leve = Math.max(haut, m.E.y + 0.6 * m.B + 1.25 * m.paume + 0.07 * m.sommet);
-    const h = haut + (leve - haut) * recul.pas(corps.recul ?? 0, dt), bas = -0.03 * m.sommet, large = 2.1 * (m.E.x + 0.62 * m.B);
-    const cote = Math.max(h - bas, large), d = cote / 2 / DEMI_CHAMP, y = bas + cote / 2;
+    const haut = m.sommet * 1.06, leve = Math.max(haut, m.E.y + 0.6 * m.B + 1.25 * m.paume + 0.08 * m.sommet);
+    const h = haut + (leve - haut) * recul.pas(corps.recul ?? 0, dt), bas = PIEDS * m.sommet, large = 2.1 * (m.E.x + 0.62 * m.B);
+    cote = Math.max(h - bas, large / camera.aspect);
+    const d = cote / 2 / DEMI_CHAMP, y = bas + cote / 2;
     camera.position.set(0, y + d * 0.055, d);                 // légère plongée
     camera.lookAt(0, y, 0);
     camera.near = d * 0.2; camera.far = d * 6;
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
   }
+  /** Où portent ses yeux : vers vous, vers la souris si elle bouge, ou là où le mouvement en cours les envoie. */
   function regarder(dt) {
     if (t > saccade.prochaine) Object.assign(saccade, { prochaine: t + hasard(0.7, 2.6), x: hasard(-0.035, 0.035), y: hasard(-0.02, 0.02) });
-    const ailleurs = corps.action.def.regard, k = suivi.pas(ailleurs ? 0.7 + 0.2 * flot(t * 0.8, 2) : 0, dt);
-    cible.position.copy(camera.position);
-    if (ailleurs) cible.position.lerp(v3(ailleurs[0] * 0.62, ailleurs[1] * 0.42, 1).multiplyScalar(m.sommet).add(visage), k);
-    const d = cible.position.clone().sub(visage), loin = d.length();
-    cible.position.x += saccade.x * loin; cible.position.y += saccade.y * loin;       // un regard fixe paraît sans vie
+    const { regard } = corps.action.def, point = cible.position.copy(camera.position);
+    // Elle suit la souris un moment, puis revient à vous ; si la souris est tout près, elle ne la quitte pas des yeux
+    const proche = Math.hypot(souris.x, souris.y) < 1.5, suivie = t - souris.t < 2.5 && (proche || t % 11 < 7);
+    souris.vue.lerp(v3(souris.x * cote, souris.y * cote, 0.9 * cote).add(visage), 1 - Math.exp(-dt * 10));
+    point.lerp(souris.vue, souris.k.pas(suivie && !regard ? 1 : 0, dt));
+    if (regard) ailleurs.set(regard[0] * 0.62 * (corps.action.miroir ? -1 : 1), regard[1] * 0.42, 1).multiplyScalar(m.sommet).add(visage);
+    point.lerp(ailleurs, suivi.pas(regard ? 0.85 : 0, dt));
+    const d = point.clone().sub(visage), loin = d.length(), libre = 1 - corps.attention.x;
+    if (libre > 0.01) point.lerp(v3(Math.sin(corps.direction) * loin, 0, Math.cos(corps.direction) * loin).add(visage), libre);
+    point.x += saccade.x * loin; point.y += saccade.y * loin;       // un regard fixe paraît sans vie
     cible.updateMatrixWorld();
-    return { x: Math.atan2(d.x, Math.max(0.01, d.z)), y: Math.atan2(d.y, Math.hypot(d.x, d.z)) * (0.35 + 0.65 * k) };
+    return { x: Math.atan2(d.x, Math.max(0.01, d.z)), y: Math.atan2(d.y, Math.hypot(d.x, d.z)) };
   }
   function avancer(dt) {
     t += dt;
-    if (corps.action.t >= corps.action.duree) corps.jouer(humeur);       // le signe de la main est fini
-    if (humeur === "tranquille" && t > coucou) { coucou = t + hasard(...COUCOU); corps.jouer("coucou"); }
     cadrer(dt);
-    corps.avancer(dt, { energie, reduit: reduit.matches, regard: regarder(dt) });
+    corps.avancer(dt, { humeur, energie, ecart, reduit: reduit.matches, regard: regarder(dt) });
   }
   const dessiner = () => rendu.render(scene, camera);
   function tailler() {
-    const cote = toile.clientWidth;
-    if (!cote) return;
+    const { clientWidth: largeur, clientHeight: hauteur } = toile;
+    if (!largeur || !hauteur) return;
     rendu.setPixelRatio(Math.max(devicePixelRatio, 1.5));      // des traits fins, même en petit
-    rendu.setSize(cote, cote, false);
+    rendu.setSize(largeur, hauteur, false);
+    camera.aspect = largeur / hauteur;
+    cadrer(0);
     dessiner();
   }
 
-  corps.jouer("tranquille");
-  humeur = "tranquille";
-  corps.avancer(1 / 60, { energie: 0, reduit: true, regard: { x: 0, y: 0 } });
+  corps.avancer(1 / 60, { humeur, energie, ecart, reduit: true, regard: { x: 0, y: 0 } });
   vrm.springBoneManager?.reset();
   for (let i = 0; i < 40; i++) avancer(1 / 60);                // la pose est prise et les cheveux sont retombés à la première image
   await rendu.compileAsync(scene, camera);
@@ -116,11 +122,15 @@ export async function creerModele(toile, octets) {
   }, 1000 / IMAGES_PAR_SECONDE);
 
   return {
-    changer(nouvel) {
-      energie = nouvel.energie;
-      if (nouvel.humeur !== humeur) { humeur = nouvel.humeur; corps.jouer(humeur); }
+    changer(nouvel) { ({ humeur, energie, ecart = 0 } = nouvel); },
+    /** x, y : la souris dans la page, en pixels. */
+    regarder(x, y) {
+      const r = toile.getBoundingClientRect(), hauteur = (visage.y - PIEDS * m.sommet) / cote;       // celle des yeux, dans l'image
+      Object.assign(souris, { x: (x - r.x - r.width / 2) / r.height, y: (r.bottom - y) / r.height - hauteur, t });
+      corps.porter(false);
     },
-    avancer, dessiner,
+    porter() { corps.porter(true); },
+    corps, avancer, dessiner,
     liberer() {
       clearInterval(boucle);
       taille.disconnect();
