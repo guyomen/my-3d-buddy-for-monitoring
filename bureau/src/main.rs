@@ -6,6 +6,7 @@ mod etat;
 mod fenetres;
 mod led;
 mod memoire;
+mod modeles;
 mod moniteur;
 mod phrases;
 
@@ -23,6 +24,7 @@ fn main() {
             fenetres::silhouette,
             fenetres::deplacer,
             fenetres::mesures,
+            fenetres::modele,
             fenetres::menu
         ])
         .on_menu_event(|app, e| fenetres::choix(app, e.id().as_ref()))

@@ -1,7 +1,7 @@
 // Mini Miku, dont le voyant du casque prend la couleur de la température.
 // This file features an adaptation of Hatsune Miku, © Crypton Future Media, Inc. 2007, licensed under a CC BY-NC:
 // https://creativecommons.org/licenses/by-nc/3.0/ Ce fichier est donc sous cette licence, et non sous Unlicense : pas de vente.
-import { Calque, L, monte, signe } from "../dessin.js";
+import { CHALEUR, Calque, ETEINT, L, monte, signe } from "../dessin.js";
 
 export const NOM = "Mini Miku", TETE = [8, 2, 48];      // cadre de l'icône : x, y, côté
 const C = {
@@ -9,8 +9,6 @@ const C = {
   oeil: "#137a7f", iris: "#35cfc6", blanc: "#ffffff", rose: "#ff4f8b", noir: "#2f3a48", gris: "#4a586a", haut: "#dfe7ec", pli: "#b9c6d0",
   bouche: "#c2505e", rouge: "#ff6b5e", poireau: "#4cb04f", feuille: "#2e8b3d", eau: "#58b7f2", flamme: "#ff9a3c", jaune: "#ffd84d",
 };
-// Pour chaque palier de chaleur, les mêmes que la LED
-const VOYANT = ["#3f8cff", "#3df08a", "#ffd23f", "#ff3b3b", "#c05cff"], ETEINT = "#7d8894";
 
 // ---------------------------------------------------------------- les morceaux
 function couettes(t, ampleur) {
@@ -174,7 +172,7 @@ export function dessiner(etat, t) {
   bras(membres, true, coude, [main[0] + agite, main[1]]);
   if (p.poireau != null) poireau(membres, L - 1 - main[0], main[1], p.poireau);
   membres.cerner(C.trait);
-  const visage = tete({ ...p, voyant: etat.humeur === "deconnecte" ? ETEINT : VOYANT[etat.chaleur ?? 0] });
+  const visage = tete({ ...p, voyant: etat.humeur === "deconnecte" ? ETEINT : CHALEUR[etat.chaleur ?? 0] });
   const devant = p.gauche === "joues" || p.droite === "joues" || p.droite === "leve";
   if (!devant) image.poser(membres, dx);
   image.poser(visage, dx, p.rebond);

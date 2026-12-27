@@ -1,5 +1,7 @@
 // Les outils pour dessiner un personnage en pixel art, sur une grille de 64×64.
 export const L = 64, H = 64;
+// Pour chaque palier de chaleur, les mêmes que la LED ; ETEINT : capteurs introuvables
+export const CHALEUR = ["#3f8cff", "#3df08a", "#ffd23f", "#ff3b3b", "#c05cff"], ETEINT = "#7d8894";
 
 // ---------------------------------------------------------------- le dessin
 export class Calque {

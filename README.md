@@ -1,6 +1,6 @@
 # Vigie
 
-Un petit personnage en pixel art flotte sur le bureau et surveille le PC : températures, charge, mémoire, disque. Sa couleur
+Un petit personnage, en pixel art ou en 3D, flotte sur le bureau et surveille le PC : températures, charge, mémoire, disque. Sa couleur
 dit s'il a chaud : bleu, vert, jaune, rouge, puis mauve quand c'est trop.
 
 Il y en a trois, à choisir par un clic droit, *Personnage* :
@@ -9,7 +9,8 @@ Il y en a trois, à choisir par un clic droit, *Personnage* :
 - **Aurélie**, la méduse maître-nageuse, qui change de couleur tout entière ;
 - **Mini Miku**, dont le voyant du casque change de couleur.
 
-Leur taille se choisit au même endroit : *Taille*, de petite à géante.
+Vous pouvez aussi ajouter [vos propres modèles 3D](#personnages-en-3d). La taille se choisit au même endroit : *Taille*, de
+petite à géante.
 
 Elles font la sieste quand il ne se passe rien, s'agitent quand le PC travaille, transpirent quand ça chauffe, s'emmêlent quand
 la place manque et paniquent quand c'est grave.
@@ -33,6 +34,26 @@ capteurs, et la vigie le lit sur `http://127.0.0.1:8085/data.json`. Une seule fo
 
 Ensuite, il démarre avec Windows. La vigie, qui n'a besoin d'aucun droit, le lance s'il ne répond pas quand elle démarre. S'il
 se fige, elle le dit : clic droit, *Relancer LibreHardwareMonitor*.
+
+## Personnages en 3D
+
+Clic droit, *Personnage*, *Ajouter un modèle 3D…* : choisissez un fichier `.vrm`, il apparaît aussitôt et reste dans le menu. Il
+garde ses couleurs ; la température se lit à la lueur qui l'entoure.
+
+Aucun modèle n'est fourni ici. Où en trouver :
+
+| | |
+|---|---|
+| [VRoid Studio](https://vroid.com/en/studio) | Logiciel gratuit pour créer le sien et l'exporter en `.vrm` |
+| [VRoid Hub](https://hub.vroid.com/) | Personnages partagés par leurs auteurs, avec un compte pixiv ; tous ne se téléchargent pas |
+| [Open Source Avatars](https://www.opensourceavatars.com/) | Personnages gratuits, en téléchargement direct ; licence selon la collection |
+| [Booth](https://booth.pm/en/search/VRM) | Boutique japonaise, gratuite ou payante selon l'article |
+
+- Chaque modèle a ses conditions d'utilisation. La vigie montre l'auteur et la licence inscrits dans le fichier : lisez-les,
+  surtout avant de partager quoi que ce soit.
+- Le fichier est copié dans `%APPDATA%\Vigie\personnages` (*Ouvrir le dossier des modèles*). Son nom est celui du menu : vous
+  pouvez le renommer, ou l'effacer pour retirer le personnage.
+- Si le modèle a besoin d'images sur Internet, la vigie demande avant de les télécharger, une seule fois.
 
 ## Les humeurs
 
@@ -103,7 +124,9 @@ La version de bureau est dans `bureau/` : du Rust, et [Tauri](https://v2.tauri.a
   seconde, on regarde si la souris est dessus pour rendre la fenêtre cliquable ou traversable.
 - Les pages sont dans `src/vigie/static/`, partagées avec la version web. `js/personnage.js` anime le personnage
   choisi ; le reste ne lui parle que par `changer({ personnage, humeur, nom, cause, energie, chaleur })`.
-- Pour en ajouter un : un dessin dans `js/personnages/`, une ligne dans `js/personnage.js` et une dans `fenetres.rs`.
+- Pour ajouter un dessin : un fichier dans `js/personnages/`, une ligne dans `js/personnage.js` et une dans `fenetres.rs`.
+- `js/modele/` affiche les modèles 3D, avec [three.js](https://threejs.org/) et [three-vrm](https://github.com/pixiv/three-vrm).
+  Les mouvements sont écrits en code, d'après les mesures du modèle. `modeles.rs` contrôle et range les fichiers.
 - `node bureau/icones.mjs` refait l'icône de l'application, une longue-vue.
 
 ## Version web (Python)
@@ -122,7 +145,8 @@ Elle sert aussi à voir une humeur sans chauffer le PC : `http://127.0.0.1:5070/
 Le projet est dans le domaine public ([Unlicense](LICENSE)) : faites-en ce que vous voulez, sans garantie. Il a été écrit avec
 une IA (Claude).
 
-Gabie et Aurélie sont des personnages originaux.
+Gabie et Aurélie sont des personnages originaux. three.js et three-vrm, dans `src/vigie/static/vendor/`, gardent leur licence
+(MIT), jointe à côté.
 
 **Exception : Mini Miku**, un dessin de fan (`js/personnages/miku.js`), sans lien avec Crypton. *This software features an
 adaptation of Hatsune Miku, © Crypton Future Media, Inc. 2007, licensed under a

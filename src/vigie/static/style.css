@@ -53,6 +53,7 @@ main { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 16px; ma
 #gourmands { margin-top: 4px; font-size: 13px; overflow-wrap: anywhere; }
 .bulle::after { content: ""; position: absolute; bottom: -8px; left: calc(50% - 8px); border: 8px solid transparent; border-bottom: 0; border-top-color: var(--surface); }
 canvas { width: 256px; image-rendering: pixelated; }
+canvas.modele { height: 256px; image-rendering: auto; }
 .etat { display: flex; align-items: center; gap: 8px; margin: 10px 0 0; font-size: 18px; font-weight: 600; }
 .pastille { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--teinte, var(--jauge)); color: var(--sur-teinte, #fff); font-size: 14px; font-weight: 700; line-height: 1; }
 .alertes { width: 100%; margin: 0; padding: 0; list-style: none; }

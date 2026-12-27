@@ -1,8 +1,9 @@
 //! Le personnage flottant, la fenêtre des mesures, l'icône près de l'horloge.
-use crate::capteurs;
 use crate::moniteur::{Historique, Instantane, Vue};
+use crate::{capteurs, modeles};
 use serde::{Deserialize, Serialize};
-use std::{fs, path::PathBuf, sync::Mutex, time::Duration};
+use std::{fs, os::windows::ffi::OsStrExt, path::PathBuf, sync::Mutex, time::Duration};
+use tauri::ipc::Response;
 use tauri::menu::{CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{
@@ -14,7 +15,7 @@ use windows_sys::Win32::Foundation::{POINT, RECT};
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, GetWindowRect, IsWindowVisible, MB_ICONINFORMATION, MessageBoxW,
+    GetCursorPos, GetWindowRect, IDYES, IsWindowVisible, MB_ICONINFORMATION, MB_ICONQUESTION, MB_YESNO, MessageBoxW,
 };
 use windows_sys::w;
 
@@ -23,6 +24,9 @@ const MESURES: &str = "mesures";
 /// Clé et nom dans le menu. Les mêmes clés que dans js/personnage.js.
 const PERSONNAGES: [(&str, &str); 3] =
     [("gabie", "Gabie, la petite vigie"), ("aurelie", "Aurélie, la méduse"), ("miku", "Mini Miku")];
+/// « modele:Nom » : un modèle 3D ajouté par l'utilisateur, voir modeles.rs. Le même préfixe que dans js/personnage.js.
+const MODELE: &str = "modele:";
+const AIDE_MODELES: &str = "https://github.com/guyomen/my-3d-buddy-for-monitoring#personnages-en-3d";
 /// Clé, nom dans le menu, et pixels d'écran pour un pixel du dessin (64×64).
 const TAILLES: [(&str, &str, u32); 4] =
     [("petite", "Petite", 2), ("normale", "Normale", 3), ("grande", "Grande", 4), ("geante", "Géante", 6)];
@@ -69,7 +73,7 @@ impl Default for Choix {
 impl Choix {
     /// `false` si ce n'est ni un personnage, ni une taille.
     fn appliquer(&mut self, id: &str) -> bool {
-        if PERSONNAGES.iter().any(|(cle, _)| *cle == id) {
+        if id.starts_with(MODELE) || PERSONNAGES.iter().any(|(cle, _)| *cle == id) {
             self.personnage = id.into();
         } else if let Some((.., taille)) = TAILLES.iter().find(|(cle, ..)| *cle == id) {
             self.taille = *taille;
@@ -91,8 +95,14 @@ pub struct Bureau {
     menu: Menu<Wry>,
     demarrage: CheckMenuItem<Wry>,
     choix: Mutex<Choix>,
-    /// Les lignes des sous-menus Personnage et Taille.
-    lignes: Vec<CheckMenuItem<Wry>>,
+    personnages: Submenu<Wry>,
+    tailles: Vec<CheckMenuItem<Wry>>,
+}
+
+impl Bureau {
+    fn dossier_modeles(&self) -> PathBuf {
+        self.dossier.join("personnages")
+    }
 }
 
 #[derive(Serialize)]
@@ -108,6 +118,12 @@ pub struct Affichage {
 pub fn etat(vue: State<'_, Vue>, bureau: State<'_, Bureau>) -> Affichage {
     let personnage = bureau.choix.lock().unwrap_or_else(|e| e.into_inner()).personnage.clone();
     Affichage { instantane: vue.instantane(), personnage }
+}
+
+/// Le fichier .vrm, en octets.
+#[tauri::command]
+pub async fn modele(nom: String, bureau: State<'_, Bureau>) -> Result<Response, String> {
+    modeles::lire(&bureau.dossier_modeles(), &nom).map(Response::new)
 }
 
 #[tauri::command]
@@ -148,6 +164,7 @@ pub async fn mesures(app: AppHandle) -> tauri::Result<()> {
 
 #[tauri::command]
 pub async fn menu(window: WebviewWindow, bureau: State<'_, Bureau>) -> tauri::Result<()> {
+    remplir_personnages(window.app_handle(), &bureau)?; // un modèle a pu être retiré de son dossier
     window.popup_menu(&bureau.menu)
 }
 
@@ -181,11 +198,10 @@ pub fn choix(app: &AppHandle, id: &str) {
         "capteurs" => {
             std::thread::spawn(|| {
                 if !capteurs::relancer() {
-                    let texte =
-                        w!("Je ne peux pas le relancer : sa tâche planifiée est introuvable, ou refusée par Windows. \
-                        Dans LibreHardwareMonitor, cochez Options > Run On Windows Startup.");
-                    // SAFETY : deux textes constants, et pas de fenêtre parente
-                    unsafe { MessageBoxW(std::ptr::null_mut(), texte, w!("Vigie"), MB_ICONINFORMATION) };
+                    prevenir(
+                        "Je ne peux pas le relancer : sa tâche planifiée est introuvable, ou refusée par Windows. \
+                        Dans LibreHardwareMonitor, cochez Options > Run On Windows Startup.",
+                    );
                 }
             });
         }
@@ -193,9 +209,70 @@ pub fn choix(app: &AppHandle, id: &str) {
             let fichier = app.state::<Bureau>().dossier.join("config.toml");
             let _ = std::process::Command::new("notepad.exe").arg(fichier).spawn();
         }
+        "ajouter" => {
+            let app = app.clone();
+            std::thread::spawn(move || ajouter_modele(&app));
+        }
+        "dossier" => {
+            let dossier = app.state::<Bureau>().dossier_modeles();
+            let _ = fs::create_dir_all(&dossier);
+            let _ = std::process::Command::new("explorer.exe").arg(dossier).spawn();
+        }
+        "aide-modeles" => {
+            let _ = std::process::Command::new("explorer.exe").arg(AIDE_MODELES).spawn();
+        }
         "quitter" => app.exit(0),
         _ => choisir(app, id),
     }
+}
+
+fn boite(texte: &str, genre: u32) -> i32 {
+    let texte: Vec<u16> = std::ffi::OsStr::new(texte).encode_wide().chain([0]).collect();
+    // SAFETY : deux textes terminés par zéro, et pas de fenêtre parente
+    unsafe { MessageBoxW(std::ptr::null_mut(), texte.as_ptr(), w!("Vigie"), genre) }
+}
+
+fn prevenir(texte: &str) {
+    boite(texte, MB_ICONINFORMATION);
+}
+
+fn ajouter_modele(app: &AppHandle) {
+    let Some(fichier) = modeles::choisir_fichier() else { return };
+    let bureau = app.state::<Bureau>();
+    let accord = |question: &str| boite(question, MB_YESNO | MB_ICONQUESTION) == IDYES;
+    match modeles::importer(&fichier, &bureau.dossier_modeles(), accord, modeles::telecharger) {
+        Ok(None) => {}
+        Ok(Some((nom, fiche))) => {
+            choisir(app, &format!("{MODELE}{nom}"));
+            let _ = remplir_personnages(app, &bureau);
+            prevenir(&fiche.resume(&nom));
+        }
+        Err(raison) => prevenir(&raison),
+    }
+}
+
+/// Les dessins, les modèles 3D du dossier, puis de quoi en ajouter.
+fn remplir_personnages(app: &AppHandle, bureau: &Bureau) -> tauri::Result<()> {
+    let choix = bureau.choix.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let menu = &bureau.personnages;
+    while menu.remove_at(0)?.is_some() {}
+    let coche =
+        |id: &str, nom: &str| menu.append(&CheckMenuItem::with_id(app, id, nom, true, choix.coche(id), None::<&str>)?);
+    for (cle, nom) in PERSONNAGES {
+        coche(cle, nom)?;
+    }
+    menu.append(&PredefinedMenuItem::separator(app)?)?;
+    for nom in modeles::lister(&bureau.dossier_modeles()) {
+        coche(&format!("{MODELE}{nom}"), &nom.replace('&', "&&"))?;
+    }
+    for (id, texte) in [
+        ("ajouter", "Ajouter un modèle 3D…"),
+        ("dossier", "Ouvrir le dossier des modèles"),
+        ("aide-modeles", "Où trouver des modèles ?"),
+    ] {
+        menu.append(&MenuItem::with_id(app, id, texte, true, None::<&str>)?)?;
+    }
+    Ok(())
 }
 
 fn choisir(app: &AppHandle, id: &str) {
@@ -207,7 +284,10 @@ fn choisir(app: &AppHandle, id: &str) {
         }
         choix.clone() // les pages voient le nouveau personnage en lisant l'état, dans la seconde
     };
-    for ligne in &bureau.lignes {
+    for ligne in bureau.personnages.items().unwrap_or_default().iter().filter_map(|l| l.as_check_menuitem()) {
+        let _ = ligne.set_checked(choix.coche(ligne.id().as_ref()));
+    }
+    for ligne in &bureau.tailles {
         let _ = ligne.set_checked(choix.coche(ligne.id().as_ref()));
     }
     if let Ok(texte) = serde_json::to_string(&choix) {
@@ -248,20 +328,17 @@ pub fn installer(app: &mut App, dossier: PathBuf, erreur: Option<String>) -> tau
         .ok()
         .and_then(|texte| serde_json::from_str(&texte).ok())
         .unwrap_or_default();
+    let personnages = Submenu::new(app, "Personnage", true)?;
     let coche = |id: &str, nom: &str| CheckMenuItem::with_id(app, id, nom, true, choix.coche(id), None::<&str>);
-    let personnages = PERSONNAGES.iter().map(|(cle, nom)| coche(cle, nom)).collect::<Result<Vec<_>, _>>()?;
     let tailles = TAILLES.iter().map(|(cle, nom, _)| coche(cle, nom)).collect::<Result<Vec<_>, _>>()?;
-    let sous_menu = |titre: &str, lignes: &[CheckMenuItem<Wry>]| {
-        let lignes: Vec<_> = lignes.iter().map(|ligne| ligne as &dyn IsMenuItem<Wry>).collect();
-        Submenu::with_items(app, titre, true, &lignes)
-    };
+    let lignes: Vec<_> = tailles.iter().map(|ligne| ligne as &dyn IsMenuItem<Wry>).collect();
     let menu = Menu::with_items(
         app,
         &[
             &ligne("mesures", "Voir les mesures")?,
             &ligne("visible", "Montrer ou cacher le personnage")?,
-            &sous_menu("Personnage", &personnages)?,
-            &sous_menu("Taille", &tailles)?,
+            &personnages,
+            &Submenu::with_items(app, "Taille", true, &lignes)?,
             &demarrage,
             &ligne("capteurs", "Relancer LibreHardwareMonitor")?,
             &ligne("reglages", "Réglages…")?,
@@ -286,9 +363,11 @@ pub fn installer(app: &mut App, dossier: PathBuf, erreur: Option<String>) -> tau
         masque: Mutex::default(),
         menu,
         demarrage,
-        lignes: [personnages, tailles].concat(),
+        personnages,
+        tailles,
         choix: Mutex::new(choix.clone()),
     });
+    remplir_personnages(app.handle(), &app.state::<Bureau>())?;
 
     let taille = dimensions(choix.taille);
     let f = WebviewWindowBuilder::new(app, PERSONNAGE, WebviewUrl::App("compagnon.html".into()))

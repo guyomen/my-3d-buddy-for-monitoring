@@ -8,6 +8,7 @@ description = "Un petit personnage flottant qui surveille le PC"
 tauri-build = "2.8"
 
 [dependencies]
+base64 = "0.23"
 # custom-protocol : les pages sont dans le .exe, « cargo build » suffit (pas besoin de tauri-cli)
 tauri = { version = "2.13", features = ["custom-protocol", "tray-icon"] }
 tauri-plugin-autostart = "2.7"
@@ -16,8 +17,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 toml = "1"
-ureq = { version = "3", default-features = false }
-windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Registry", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
+# native-tls : le https de Windows, pour les images d'un modèle 3D
+ureq = { version = "3", default-features = false, features = ["native-tls-no-default"] }
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Registry", "Win32_UI_Controls_Dialogs", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
 
 [profile.release]
 lto = "thin"

@@ -8,4 +8,6 @@ const json = async (url) => {
 };
 
 export const lireEtat = () => (tauri ? tauri.invoke("etat") : json("/api/etat"));
+/** Un modèle 3D ajouté par le menu. Application de bureau seulement. */
+export const lireModele = (nom) => tauri.invoke("modele", { nom });
 export const lireHistorique = () => (tauri ? tauri.invoke("historique") : json("/api/historique"));

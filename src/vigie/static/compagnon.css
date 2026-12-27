@@ -5,6 +5,7 @@ html, body { height: 100%; margin: 0; overflow: hidden; background: transparent;
 body { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 10px; font: 14px/1.35 system-ui, "Segoe UI", sans-serif; color: var(--encre); }
 /* La fenêtre donne la taille du personnage : 165 pixels restent pour la bulle */
 canvas { flex: none; height: calc(100vh - 165px); aspect-ratio: 1; image-rendering: pixelated; cursor: grab; }
+canvas.modele { image-rendering: auto; }
 /* Un contour net : la bulle doit se lire sur n'importe quel fond d'écran */
 .bulle { position: relative; max-width: calc(100% - 8px); padding: 8px 12px; border: 2px solid var(--bord); border-radius: 12px; background: var(--surface); text-align: center; text-wrap: balance; }
 .bulle[hidden] { display: none; }
