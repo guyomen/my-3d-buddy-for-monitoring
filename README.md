@@ -15,9 +15,17 @@ petite à géante.
 Elles font la sieste quand il ne se passe rien, s'agitent quand le PC travaille, transpirent quand ça chauffe, s'emmêlent quand
 la place manque et paniquent quand c'est grave.
 
-## Lancer
+## Installer
 
-Double-cliquez sur `Vigie.exe` (s'il n'existe pas encore : `compiler.bat`, voir plus bas).
+Téléchargez [**Vigie-setup.exe**](https://github.com/guyomen/my-3d-buddy-for-monitoring/releases/latest/download/Vigie-setup.exe)
+(Windows 10 ou 11) et lancez-le ; pas besoin d'être administrateur. Il n'est pas signé : si Windows affiche un avertissement,
+cliquez sur *Informations complémentaires*, puis *Exécuter quand même*. Il propose aussi d'installer
+[LibreHardwareMonitor](#librehardwaremonitor), qui lit les capteurs : répondez oui, sauf si vous l'avez déjà.
+
+Pour mettre à jour, installez la nouvelle version par-dessus. Vos réglages et vos modèles 3D, dans `%APPDATA%\Vigie`, restent en
+place, même après une désinstallation.
+
+## Utiliser
 
 - **Glisser** : la déplacer. Elle retient sa place.
 - **Survoler** : sa bulle, avec les températures du moment. Sinon, elle ne parle que quand quelque chose change.
@@ -26,14 +34,26 @@ Double-cliquez sur `Vigie.exe` (s'il n'existe pas encore : `compiler.bat`, voir 
 
 Les clics à côté d'elle vont à la fenêtre du dessous.
 
+## LibreHardwareMonitor
+
 Il faut [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases) : c'est lui qui lit les
-capteurs, et la vigie le lit sur `http://127.0.0.1:8085/data.json`. Une seule fois :
+capteurs, et la vigie le lit sur `http://127.0.0.1:8085/data.json`.
+
+L'installateur de la vigie s'en occupe, si vous répondez oui : il télécharge la version officielle dans
+`C:\Program Files\LibreHardwareMonitor` et la règle. Il reste à répondre *OK* quand LibreHardwareMonitor demande d'installer
+PawnIO, son pilote.
+
+Pour le faire à la main, une seule fois :
 
 1. Extrayez-le dans `C:\Program Files`, lancez-le **en administrateur** et acceptez le pilote PawnIO.
 2. Dans *Options*, cochez *Remote Web Server > Run*, *Start Minimized* et *Run On Windows Startup*.
 
 Ensuite, il démarre avec Windows. La vigie, qui n'a besoin d'aucun droit, le lance s'il ne répond pas quand elle démarre. S'il
 se fige, elle le dit : clic droit, *Relancer LibreHardwareMonitor*.
+
+- Son serveur n'a pas de mot de passe : un programme, ou une page web ouverte sur ce PC, peut lire les capteurs et changer la
+  vitesse des ventilateurs. N'ouvrez pas le port 8085 dans le pare-feu.
+- Désinstaller la vigie ne le retire pas : décochez *Run On Windows Startup*, quittez-le, puis effacez son dossier.
 
 ## Personnages en 3D
 
@@ -103,7 +123,7 @@ Une couleur choisie à la main (`live` à `false`) est respectée. Pour rendre l
 
 ## Compiler
 
-`compiler.bat` fabrique `Vigie.exe`. Il faut, une seule fois :
+`compiler.bat` fabrique `Vigie.exe`, qui se lance sans installation. Il faut, une seule fois :
 
 ```powershell
 # PowerShell administrateur
@@ -140,6 +160,10 @@ Elle sert aussi à voir une humeur sans chauffer le PC : `http://127.0.0.1:5070/
 
 - `cargo test` et `cargo clippy --all-targets`, dans `bureau/`
 - `uv run --extra dev pytest` et `uv run --extra dev ruff check .`
+
+GitHub les relance à chaque envoi (`.github/workflows/ci.yml`). Pour publier une version : changez son numéro dans
+`bureau/Cargo.toml` et `pyproject.toml`, lancez les tests (ils mettent à jour les deux fichiers `.lock`), puis envoyez le tag,
+`v1.2.3` par exemple. GitHub fabrique alors l'installateur, l'essaie et crée la release.
 
 ## Licence
 

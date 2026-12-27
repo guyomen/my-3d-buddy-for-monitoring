@@ -1,0 +1,74 @@
+# Teste chaque envoi. Un tag « v1.2.3 » fabrique aussi l'installateur et le publie dans les releases.
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uv run --locked --extra dev ruff check .
+      - run: uv run --locked --extra dev pytest
+      - run: cargo test --locked
+        working-directory: bureau
+      - run: cargo clippy --locked --all-targets -- -D warnings
+        working-directory: bureau
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: tests
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Le tag doit être la version de Cargo.toml
+        working-directory: bureau
+        run: |
+          $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
+          if ("v$version" -ne $env:GITHUB_REF_NAME) { throw "Tag $env:GITHUB_REF_NAME, mais version $version" }
+
+      # « cargo build » ne fait que l'exe ; l'installateur demande l'outil de Tauri
+      - name: Fabriquer
+        working-directory: bureau
+        run: |
+          npx --yes @tauri-apps/cli@2.13.1 build -- --locked
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item target/release/bundle/nsis/*-setup.exe ../Vigie-setup.exe
+
+      - name: Installer et lancer, comme chez quelqu'un
+        run: |
+          Start-Process ./Vigie-setup.exe /S -Wait
+          $vigie = Start-Process "$env:LOCALAPPDATA/Vigie/vigie.exe" -PassThru
+          Start-Sleep 10
+          if ($vigie.HasExited) { throw "La vigie s'est arrêtée : code $($vigie.ExitCode)" }
+          Stop-Process $vigie
+
+      - name: Installer LibreHardwareMonitor, comme quand on répond oui
+        run: |
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File bureau/installateur/capteurs.ps1
+          if ($LASTEXITCODE) { throw "LibreHardwareMonitor n'a pas pu être installé" }
+          schtasks.exe /query /tn LibreHardwareMonitor
+
+      - name: Créer la release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTES: |
+            Téléchargez **Vigie-setup.exe** et lancez-le. Il n'est pas signé : si Windows affiche un avertissement, cliquez sur *Informations complémentaires*, puis *Exécuter quand même*.
+
+            L'installateur propose aussi LibreHardwareMonitor, qui lit les capteurs. Quand celui-ci demande d'installer PawnIO, son pilote, répondez *OK*. [En savoir plus](https://github.com/${{ github.repository }}#librehardwaremonitor).
+
+            Mini Miku : *This software features an adaptation of Hatsune Miku, © Crypton Future Media, Inc. 2007, licensed under a [CC BY-NC](https://creativecommons.org/licenses/by-nc/3.0/).*
+        run: |
+          $titre = "Vigie " + $env:GITHUB_REF_NAME.TrimStart("v")
+          gh release create $env:GITHUB_REF_NAME Vigie-setup.exe --verify-tag --title $titre --notes $env:NOTES --generate-notes
