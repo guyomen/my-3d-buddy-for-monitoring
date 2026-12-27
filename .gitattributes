@@ -1,0 +1,3 @@
+# Les .bat exigent des fins de ligne Windows, même dans un zip téléchargé
+* text=auto
+*.bat text eol=crlf

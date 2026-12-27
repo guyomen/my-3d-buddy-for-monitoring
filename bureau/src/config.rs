@@ -1,0 +1,180 @@
+//! Réglages : config.toml dans %APPDATA%\Vigie, créé au premier lancement.
+use serde::Deserialize;
+use std::{fs, path::Path};
+
+pub const EXEMPLE: &str = include_str!("../config.toml.example");
+
+/// Les mesures comparées à des seuils, de la plus à la moins prioritaire.
+pub const SURVEILLEES: [&str; 8] = [
+    "cpu_temperature",
+    "gpu_temperature",
+    "gpu_point_chaud",
+    "disque_temperature",
+    "ram",
+    "memoire_virtuelle",
+    "gpu_memoire",
+    "disque_espace",
+];
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Config {
+    pub personnage: Personnage,
+    pub capteurs: Capteurs,
+    pub etats: Etats,
+    pub seuils: Seuils,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Personnage {
+    pub taille: f64,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Capteurs {
+    pub url: String,
+    pub intervalle: f64,
+    pub historique: f64,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Etats {
+    pub occupe: f64,
+    pub repos: f64,
+    pub delai: f64,
+    pub delai_repos: f64,
+    pub marge: f64,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Seuils {
+    pub cpu_temperature: Vec<f64>,
+    pub gpu_temperature: Vec<f64>,
+    pub gpu_point_chaud: Vec<f64>,
+    pub disque_temperature: Vec<f64>,
+    pub ram: Vec<f64>,
+    pub memoire_virtuelle: Vec<f64>,
+    pub gpu_memoire: Vec<f64>,
+    pub disque_espace: Vec<f64>,
+}
+
+impl Seuils {
+    pub fn de(&self, mesure: &str) -> &[f64] {
+        match mesure {
+            "cpu_temperature" => &self.cpu_temperature,
+            "gpu_temperature" => &self.gpu_temperature,
+            "gpu_point_chaud" => &self.gpu_point_chaud,
+            "disque_temperature" => &self.disque_temperature,
+            "ram" => &self.ram,
+            "memoire_virtuelle" => &self.memoire_virtuelle,
+            "gpu_memoire" => &self.gpu_memoire,
+            "disque_espace" => &self.disque_espace,
+            _ => &[],
+        }
+    }
+}
+
+impl Default for Personnage {
+    fn default() -> Self {
+        Personnage { taille: 3.0 }
+    }
+}
+
+impl Default for Capteurs {
+    fn default() -> Self {
+        Capteurs { url: "http://127.0.0.1:8085/data.json".into(), intervalle: 2.0, historique: 10.0 }
+    }
+}
+
+impl Default for Etats {
+    fn default() -> Self {
+        Etats { occupe: 60.0, repos: 15.0, delai: 6.0, delai_repos: 120.0, marge: 4.0 }
+    }
+}
+
+impl Default for Seuils {
+    fn default() -> Self {
+        Seuils {
+            cpu_temperature: vec![80.0, 92.0],
+            gpu_temperature: vec![80.0, 90.0],
+            gpu_point_chaud: vec![95.0, 105.0],
+            disque_temperature: vec![70.0, 80.0],
+            ram: vec![88.0, 95.0],
+            memoire_virtuelle: vec![90.0, 97.0],
+            gpu_memoire: vec![97.0],
+            disque_espace: vec![90.0, 96.0],
+        }
+    }
+}
+
+pub fn lire(texte: &str) -> Result<Config, String> {
+    let cfg: Config = toml::from_str(texte).map_err(|e| e.to_string())?;
+    let positifs = [
+        ("[capteurs] intervalle", cfg.capteurs.intervalle),
+        ("[capteurs] historique", cfg.capteurs.historique),
+        ("[etats] occupe", cfg.etats.occupe),
+        ("[etats] repos", cfg.etats.repos),
+        ("[etats] delai", cfg.etats.delai),
+        ("[etats] delai_repos", cfg.etats.delai_repos),
+        ("[etats] marge", cfg.etats.marge),
+    ];
+    if let Some((nom, _)) = positifs.iter().find(|(_, v)| !(v.is_finite() && *v > 0.0)) {
+        return Err(format!("{nom} : un nombre positif est attendu."));
+    }
+    if !(1.0..=8.0).contains(&cfg.personnage.taille) {
+        return Err("[personnage] taille : un nombre de 1 à 8 est attendu.".into());
+    }
+    for mesure in SURVEILLEES {
+        let seuils = cfg.seuils.de(mesure);
+        if seuils.len() > 2 || !seuils.is_sorted() {
+            return Err(format!("[seuils] {mesure} : [attention, alerte] est attendu, du plus petit au plus grand."));
+        }
+    }
+    Ok(cfg)
+}
+
+/// Un fichier illisible n'empêche pas de surveiller : on prend les valeurs par défaut, et l'erreur est affichée.
+pub fn charger(dossier: &Path) -> (Config, Option<String>) {
+    let fichier = dossier.join("config.toml");
+    if !fichier.exists() {
+        let _ = fs::create_dir_all(dossier).and_then(|()| fs::write(&fichier, EXEMPLE));
+    }
+    match fs::read_to_string(&fichier).map_err(|e| e.to_string()).and_then(|texte| lire(&texte)) {
+        Ok(cfg) => (cfg, None),
+        Err(e) => (Config::default(), Some(e)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn l_exemple_donne_les_valeurs_par_defaut() {
+        assert_eq!(format!("{:?}", lire(EXEMPLE).unwrap()), format!("{:?}", Config::default()));
+    }
+
+    #[test]
+    fn un_fichier_partiel_est_complete() {
+        let cfg = lire("[seuils]\nram = [50]").unwrap();
+        assert_eq!((cfg.seuils.ram, cfg.etats.occupe), (vec![50.0], 60.0));
+    }
+
+    #[test]
+    fn les_erreurs_disent_quoi_corriger() {
+        for (texte, message) in [
+            ("[seuils]\nram = [95, 80]", "du plus petit au plus grand"),
+            ("[seuils]\nrame = [80]", "rame"),
+            ("[capteurs]\nintervalle = 0", "nombre positif"),
+            ("[personnage]\ntaille = 50", "de 1 à 8"),
+            ("[seuils", ""),
+        ] {
+            let erreur = lire(texte).unwrap_err();
+            assert!(erreur.contains(message), "{erreur}");
+        }
+    }
+}

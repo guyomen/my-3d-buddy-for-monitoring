@@ -1,0 +1,118 @@
+:root {
+  color-scheme: light;
+  --fond: #f9f9f9;
+  --surface: #ffffff;
+  --encre: #191919;
+  --encre-2: #666666;
+  --grille: #e7e7e7;
+  --axe: #c2c2c2;
+  --bord: rgba(11, 11, 11, .10);
+  --cpu: #257de0;
+  --gpu: #f47230;
+  --disque: #00b894;
+  --jauge: #7d7d7d;
+  --piste: #e7e7e7;
+  --bon: #0aac23;
+  --attention: #fbb315;
+  --piste-attention: #fdeac2;
+  --alerte: #dc3c3d;
+  --piste-alerte: #f7d2d2;
+  --scene: #dff5f3;
+  --scene-sol: #c3e9e6;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --fond: #0b0b0b;
+    --surface: #191919;
+    --encre: #efefef;
+    --encre-2: #9c9c9c;
+    --grille: #303030;
+    --axe: #474747;
+    --bord: rgba(255, 255, 255, .10);
+    --cpu: #338ced;
+    --gpu: #e76624;
+    --disque: #00a888;
+    --jauge: #9c9c9c;
+    --piste: #303030;
+    --piste-attention: #4a3a12;
+    --piste-alerte: #4d2020;
+    --scene: #17383d;
+    --scene-sol: #1f4b50;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--fond); color: var(--encre); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 16px; max-width: 1180px; margin: 0 auto; padding: 16px; align-items: start; }
+
+.scene { position: sticky; top: 16px; display: flex; flex-direction: column; align-items: center; padding: 16px; border-radius: 16px;
+  background: linear-gradient(var(--scene) 0 74%, var(--scene-sol) 74%); }
+.bulle { position: relative; display: grid; place-items: center; width: 100%; min-height: 78px; margin: 0 0 14px; padding: 12px 16px;
+  border-radius: 14px; background: var(--surface); text-align: center; text-wrap: balance; }
+.bulle p { margin: 0; }
+#gourmands { margin-top: 4px; font-size: 13px; overflow-wrap: anywhere; }
+.bulle::after { content: ""; position: absolute; bottom: -8px; left: calc(50% - 8px); border: 8px solid transparent; border-bottom: 0; border-top-color: var(--surface); }
+canvas { width: 256px; image-rendering: pixelated; }
+.etat { display: flex; align-items: center; gap: 8px; margin: 10px 0 0; font-size: 18px; font-weight: 600; }
+.pastille { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--teinte, var(--jauge)); color: var(--sur-teinte, #fff); font-size: 14px; font-weight: 700; line-height: 1; }
+.alertes { width: 100%; margin: 0; padding: 0; list-style: none; }
+.alertes li { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding: 8px 12px; border-radius: 10px; background: var(--surface); }
+.alertes strong { margin-left: auto; }
+.alertes .pastille { width: 18px; height: 18px; font-size: 11px; }
+
+.niveau-0 { --teinte: var(--bon); }
+.niveau-1 { --teinte: var(--attention); --sur-teinte: #0b0b0b; }
+.niveau-2 { --teinte: var(--alerte); }
+
+.mesures { display: grid; gap: 16px; }
+.cartes { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+.carte, .courbe, .tableau { margin: 0; padding: 16px; border: 1px solid var(--bord); border-radius: 12px; background: var(--surface); }
+.carte h2 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 15px; font-weight: 600; }
+.carte .modele { margin: 0 0 10px; color: var(--encre-2); font-size: 13px; }
+.cle { width: 14px; height: 3px; border-radius: 2px; background: var(--serie); }
+.jauge { margin-top: 10px; }
+.jauge .ligne { display: flex; align-items: center; gap: 6px; }
+.jauge .valeur { margin-left: auto; white-space: nowrap; font-weight: 600; }
+.jauge .signe { display: none; width: 16px; height: 16px; font-size: 10px; }
+.jauge.niveau-1 .signe, .jauge.niveau-2 .signe { display: grid; }
+.jauge .piste { height: 8px; margin-top: 4px; border-radius: 4px; background: var(--piste); overflow: hidden; }
+.jauge .rempli { height: 100%; width: 0; border-radius: 4px; background: var(--jauge); transition: width .6s; }
+.jauge.niveau-1 .rempli { background: var(--attention); }
+.jauge.niveau-1 .piste { background: var(--piste-attention); }
+.jauge.niveau-2 .rempli { background: var(--alerte); }
+.jauge.niveau-2 .piste { background: var(--piste-alerte); }
+.carte .infos { margin: 12px 0 0; color: var(--encre-2); font-size: 13px; }
+
+.courbe { position: relative; }
+.courbe figcaption { font-weight: 600; }
+.legende { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 4px 0 8px; padding: 0; list-style: none; color: var(--encre-2); font-size: 13px; }
+.legende li { display: flex; align-items: center; gap: 6px; }
+.legende strong { color: var(--encre); font-weight: 600; }
+.courbe svg { display: block; width: 100%; height: 190px; border-radius: 4px; }
+.courbe svg:focus-visible, summary:focus-visible { outline: 2px solid var(--cpu); outline-offset: 2px; }
+.courbe text { fill: var(--encre-2); font-size: 12px; font-variant-numeric: tabular-nums; }
+.grille { stroke: var(--grille); }
+.base { stroke: var(--axe); }
+.trait { fill: none; stroke: var(--serie); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.point { fill: var(--serie); stroke: var(--surface); stroke-width: 2; }
+.viseur { stroke: var(--axe); }
+.infobulle { position: absolute; top: 0; left: 0; padding: 8px 10px; border: 1px solid var(--bord); border-radius: 8px; background: var(--surface); box-shadow: 0 4px 14px rgba(0, 0, 0, .16); font-size: 13px; white-space: nowrap; pointer-events: none; }
+.infobulle p { margin: 0 0 2px; color: var(--encre-2); }
+.infobulle div { display: flex; align-items: center; gap: 6px; color: var(--encre-2); }
+.infobulle strong { color: var(--encre); }
+
+summary { cursor: pointer; font-weight: 600; }
+.defile { overflow-x: auto; }
+table { width: 100%; margin-top: 10px; border-collapse: collapse; }
+th, td { padding: 6px 8px; border-top: 1px solid var(--grille); text-align: right; font-variant-numeric: tabular-nums; }
+th:first-child { text-align: left; }
+thead th { border: 0; color: var(--encre-2); font-size: 13px; font-weight: 400; }
+tbody th { font-weight: 400; }
+th small { display: block; color: var(--encre-2); font-size: 12px; }
+
+@media (max-width: 760px) {
+  main { grid-template-columns: minmax(0, 1fr); padding: 10px; }
+  .scene { position: static; }
+  .cartes { grid-template-columns: minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) { .jauge .rempli { transition: none; } }

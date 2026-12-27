@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "personnage",
+  "description": "Le personnage écoute seulement s'il est survolé ; le reste passe par les commandes de la vigie.",
+  "windows": ["personnage"],
+  "permissions": ["core:event:allow-listen"]
+}

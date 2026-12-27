@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vigie</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <section class="scene" aria-label="Le personnage">
+    <div class="bulle"><p id="phrase">J'allume les capteurs…</p><p id="gourmands" hidden></p></div>
+    <canvas id="personnage" role="img" aria-label="Mini Miku"></canvas>
+    <h1 class="etat" id="etat" aria-live="polite"><span class="pastille" aria-hidden="true"></span><span class="nom"></span></h1>
+    <ul class="alertes" id="alertes"></ul>
+  </section>
+  <div class="mesures">
+    <div class="cartes" id="cartes"></div>
+    <section class="carte" id="programmes" hidden>
+      <h2>Qui utilise la mémoire</h2>
+      <div class="defile"><table>
+        <thead><tr><th scope="col">Programme</th><th scope="col">Réservée (virtuelle)</th><th scope="col">En RAM</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+    </section>
+    <figure class="courbe" id="courbe-temperatures"><figcaption>Températures</figcaption></figure>
+    <figure class="courbe" id="courbe-charges"><figcaption>Charge</figcaption></figure>
+    <details class="tableau">
+      <summary>Toutes les valeurs</summary>
+      <div class="defile"><table>
+        <thead><tr><th scope="col">Mesure</th><th scope="col">Maintenant</th><th scope="col" id="titre-min">Min.</th><th scope="col" id="titre-max">Max.</th></tr></thead>
+        <tbody id="valeurs"></tbody>
+      </table></div>
+    </details>
+  </div>
+</main>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

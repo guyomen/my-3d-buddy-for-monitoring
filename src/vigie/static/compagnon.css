@@ -1,0 +1,13 @@
+:root { --surface: #ffffff; --encre: #191919; --encre-2: #666666; --bord: #22303f; }
+@media (prefers-color-scheme: dark) { :root { --surface: #191919; --encre: #efefef; --encre-2: #9c9c9c; --bord: #86e8df; } }
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; overflow: hidden; background: transparent; user-select: none; cursor: default; }
+body { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 10px; font: 14px/1.35 system-ui, "Segoe UI", sans-serif; color: var(--encre); }
+canvas { flex: none; image-rendering: pixelated; cursor: grab; }
+/* Un contour net : la bulle doit se lire sur n'importe quel fond d'écran */
+.bulle { position: relative; max-width: calc(100% - 8px); padding: 8px 12px; border: 2px solid var(--bord); border-radius: 12px; background: var(--surface); text-align: center; text-wrap: balance; }
+.bulle[hidden] { display: none; }
+.bulle p { margin: 0; }
+.bulle #gourmands { margin-top: 4px; font-size: 13px; overflow-wrap: anywhere; }
+.bulle #resume { margin-top: 4px; color: var(--encre-2); font-size: 12px; }
+.bulle::after { content: ""; position: absolute; bottom: -7px; left: calc(50% - 6px); width: 10px; height: 10px; border: solid var(--bord); border-width: 0 2px 2px 0; background: var(--surface); transform: rotate(45deg); }

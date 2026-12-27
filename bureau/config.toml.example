@@ -1,0 +1,26 @@
+# Réglages de la vigie. Relancez-la après une modification.
+
+[personnage]
+taille = 3                # 1 à 8 : 3 = 192 pixels de haut
+
+[capteurs]
+url = "http://127.0.0.1:8085/data.json"   # serveur web de LibreHardwareMonitor (Options > Remote Web Server)
+intervalle = 2            # secondes entre deux relevés
+historique = 10           # minutes affichées dans les courbes
+
+[etats]
+occupe = 60               # % de charge du processeur ou de la carte graphique : le PC travaille
+repos = 15                # % de charge en dessous duquel il ne se passe rien
+delai = 6                 # secondes au-dessus d'un seuil avant de réagir (ignore les pointes)
+delai_repos = 120         # secondes de calme avant la sieste
+marge = 4                 # il faut redescendre d'autant sous un seuil pour que l'état retombe
+
+[seuils]                  # [attention, alerte], ou [attention] seul, ou [] pour ne pas surveiller
+cpu_temperature = [80, 92]        # °C
+gpu_temperature = [80, 90]        # °C
+gpu_point_chaud = [95, 105]       # °C
+disque_temperature = [70, 80]     # °C
+ram = [88, 95]                    # %
+memoire_virtuelle = [90, 97]      # % ; pleine, Windows ferme des programmes
+gpu_memoire = [97]                # % ; pleine, les jeux et les IA ralentissent, sans danger
+disque_espace = [90, 96]          # % occupé

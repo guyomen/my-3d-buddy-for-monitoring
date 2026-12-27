@@ -1,0 +1,251 @@
+//! La boucle de surveillance : relève les capteurs, en déduit l'état, garde l'historique des courbes.
+use crate::capteurs::{self, Mesures, Releve};
+use crate::config::Config;
+use crate::etat::{Etat, Surveillant};
+use crate::memoire::{self, Programme, Systeme};
+use crate::phrases;
+use serde::Serialize;
+use std::collections::VecDeque;
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+const ECHECS_TOLERES: u32 = 2; // relevés manqués (PC très chargé) avant d'annoncer que les capteurs ont disparu
+const DUREE_PROGRAMMES: f64 = 10.0; // secondes entre deux recherches de qui utilise la mémoire
+const DUREE_PHRASE: f64 = 40.0; // secondes avant de dire autre chose quand rien ne change
+
+#[derive(Clone, Serialize)]
+pub struct Instantane {
+    t: f64,
+    #[serde(flatten)]
+    etat: Etat,
+    mesures: Mesures,
+    releve: Option<Releve>,
+    phrase: String,
+    /// Problème de mémoire : les deux programmes qui en prennent le plus.
+    gourmands: Option<String>,
+    programmes: Vec<Programme>,
+}
+
+#[derive(Clone, Serialize)]
+pub struct Point {
+    t: f64,
+    #[serde(flatten)]
+    mesures: Mesures,
+}
+
+#[derive(Serialize)]
+pub struct Historique {
+    intervalle: f64,
+    duree: f64,
+    points: Vec<Point>,
+}
+
+/// Ce que lisent les fenêtres.
+struct Partage {
+    dernier: Instantane,
+    points: VecDeque<Point>,
+}
+
+#[derive(Clone)]
+pub struct Vue {
+    cfg: Config,
+    partage: Arc<Mutex<Partage>>,
+}
+
+impl Vue {
+    fn ouvrir(&self) -> MutexGuard<'_, Partage> {
+        self.partage.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn instantane(&self) -> Instantane {
+        self.ouvrir().dernier.clone()
+    }
+
+    pub fn historique(&self) -> Historique {
+        let c = &self.cfg.capteurs;
+        Historique {
+            intervalle: c.intervalle,
+            duree: c.historique * 60.0,
+            points: self.ouvrir().points.iter().cloned().collect(),
+        }
+    }
+}
+
+pub struct Moniteur {
+    pub vue: Vue,
+    systeme: Box<dyn Systeme>,
+    programmes: Vec<Programme>,
+    age_programmes: f64,
+    surveillant: Surveillant,
+    echecs: u32,
+    sujet: String,
+    modele: &'static str,
+    age_phrase: f64,
+}
+
+fn maintenant() -> f64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64())
+}
+
+impl Moniteur {
+    pub fn new(cfg: Config, systeme: Box<dyn Systeme>) -> Self {
+        let dernier = Instantane {
+            t: maintenant(),
+            etat: Etat::simple("deconnecte"),
+            mesures: Mesures::new(),
+            releve: None,
+            phrase: "J'allume les capteurs…".into(),
+            gourmands: None,
+            programmes: vec![],
+        };
+        let partage = Arc::new(Mutex::new(Partage { dernier, points: VecDeque::new() }));
+        Moniteur {
+            systeme,
+            programmes: vec![],
+            age_programmes: DUREE_PROGRAMMES,
+            surveillant: Surveillant::new(&cfg),
+            vue: Vue { cfg, partage },
+            echecs: 0,
+            sujet: String::new(),
+            modele: "",
+            age_phrase: 0.0,
+        }
+    }
+
+    pub fn noter(&mut self, lecture: Result<Releve, String>) {
+        match lecture {
+            Ok(releve) => {
+                self.echecs = 0;
+                let mesures = capteurs::mesures(&releve);
+                self.age_programmes += self.vue.cfg.capteurs.intervalle;
+                if self.age_programmes >= DUREE_PROGRAMMES {
+                    (self.programmes, self.age_programmes) = (self.systeme.programmes(), 0.0);
+                }
+                let totale = |m: &Option<capteurs::Memoire>| m.as_ref().and_then(|m| m.totale);
+                let extensible = totale(&releve.ram)
+                    .zip(totale(&releve.virtuelle))
+                    .is_some_and(|(ram, virtuelle)| self.systeme.fichier_extensible(ram, virtuelle));
+                let etat = self.surveillant.observer(&mesures, extensible);
+                self.publier(etat, mesures, Some(releve));
+            }
+            Err(_) => {
+                self.echecs += 1;
+                if self.echecs > ECHECS_TOLERES || self.vue.ouvrir().dernier.releve.is_none() {
+                    self.surveillant = Surveillant::new(&self.vue.cfg);
+                    self.publier(Etat::simple("deconnecte"), Mesures::new(), None);
+                }
+            }
+        }
+    }
+
+    fn publier(&mut self, etat: Etat, mesures: Mesures, releve: Option<Releve>) {
+        let sujet = phrases::sujet(&etat);
+        self.age_phrase += self.vue.cfg.capteurs.intervalle;
+        if sujet != self.sujet || self.age_phrase >= DUREE_PHRASE || phrases::dire(self.modele, &mesures).is_none() {
+            self.modele = phrases::choisir(&sujet, &mesures, self.modele);
+            (self.sujet, self.age_phrase) = (sujet, 0.0);
+        }
+        let (t, phrase) = (maintenant(), phrases::dire(self.modele, &mesures).unwrap_or_default());
+        let c = &self.vue.cfg.capteurs;
+        let place = ((c.historique * 60.0 / c.intervalle).round() as usize).max(2);
+        let gourmands = etat.problemes.first().and_then(|p| memoire::gourmands(&self.programmes, p.mesure));
+        let programmes = self.programmes.clone();
+        let mut p = self.vue.ouvrir();
+        if releve.is_some() {
+            p.points.push_back(Point { t, mesures: mesures.clone() });
+            while p.points.len() > place {
+                p.points.pop_front();
+            }
+        }
+        p.dernier = Instantane { t, etat, mesures, releve, phrase, gourmands, programmes };
+    }
+
+    pub fn demarrer(mut self) {
+        std::thread::spawn(move || {
+            let c = self.vue.cfg.capteurs.clone();
+            loop {
+                self.noter(capteurs::lire(&c.url).and_then(|arbre| capteurs::extraire(&arbre)));
+                std::thread::sleep(Duration::from_secs_f64(c.intervalle));
+            }
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::capteurs::{extraire, tests::arbre};
+
+    struct Faux;
+
+    impl Systeme for Faux {
+        fn programmes(&mut self) -> Vec<Programme> {
+            vec![Programme { nom: "pnj".into(), virtuelle: 10.0, ram: 5.0, detail: vec![] }]
+        }
+        fn fichier_extensible(&self, _: f64, _: f64) -> bool {
+            true
+        }
+    }
+
+    fn moniteur(cfg: Config) -> Moniteur {
+        Moniteur::new(cfg, Box::new(Faux))
+    }
+
+    fn json(m: &Moniteur) -> serde_json::Value {
+        serde_json::to_value(m.vue.instantane()).unwrap()
+    }
+
+    #[test]
+    fn du_capteur_a_la_fenetre() {
+        let mut m = moniteur(Config::default());
+        assert_eq!(json(&m)["etat"], "deconnecte"); // avant le premier relevé
+        for _ in 0..3 {
+            m.noter(extraire(&arbre("93,0 °C", "63,2 %")));
+        }
+        let e = json(&m);
+        assert_eq!((&e["etat"], &e["problemes"][0]["niveau"]), (&"alerte".into(), &2.into()));
+        assert!(e["phrase"].as_str().unwrap().contains("93 °C"));
+        assert_eq!((e["gourmands"].is_null(), &e["programmes"][0]["nom"]), (true, &"pnj".into()));
+        assert_eq!(e["releve"]["disques"][0]["temperature"], 44.0);
+        let h = serde_json::to_value(m.vue.historique()).unwrap();
+        assert_eq!((h["points"].as_array().unwrap().len(), &h["points"][0]["cpu_temperature"]), (3, &93.0.into()));
+    }
+
+    #[test]
+    fn panne_puis_retour() {
+        let (mut m, bon) = (moniteur(Config::default()), || extraire(&arbre("58,0 °C", "63,2 %")));
+        m.noter(bon());
+        m.noter(Err("éteint".into()));
+        m.noter(Err("éteint".into()));
+        assert_eq!(json(&m)["etat"], "tranquille"); // deux relevés manqués : on garde le dernier
+        m.noter(Err("éteint".into()));
+        assert_eq!((&json(&m)["etat"], json(&m)["releve"].is_null()), (&"deconnecte".into(), true));
+        m.noter(bon());
+        assert_eq!(json(&m)["etat"], "tranquille");
+        assert_eq!(m.vue.historique().points.len(), 2); // pas de point inventé pendant la panne
+    }
+
+    #[test]
+    fn la_phrase_suit_le_chiffre_sans_changer() {
+        let mut m = moniteur(Config::default());
+        for _ in 0..3 {
+            m.noter(extraire(&arbre("58,0 °C", "96,0 %")));
+        }
+        let avant = m.vue.instantane().phrase;
+        assert_eq!(json(&m)["gourmands"], "pnj (5,0 Go)"); // la RAM manque : c'est elle qu'on compte
+        m.noter(extraire(&arbre("58,0 °C", "97,0 %")));
+        assert_eq!(m.vue.instantane().phrase, avant.replace("96 %", "97 %"));
+        assert_ne!(m.vue.instantane().phrase, avant);
+    }
+
+    #[test]
+    fn historique_borne() {
+        let mut cfg = Config::default();
+        cfg.capteurs.historique = 0.1;
+        let mut m = moniteur(cfg);
+        for _ in 0..10 {
+            m.noter(extraire(&arbre("58,0 °C", "63,2 %")));
+        }
+        assert_eq!(m.vue.historique().points.len(), 3);
+    }
+}

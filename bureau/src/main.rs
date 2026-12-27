@@ -1,0 +1,39 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+//! La vigie de bureau : un personnage flottant qui surveille le PC.
+mod capteurs;
+mod config;
+mod etat;
+mod fenetres;
+mod memoire;
+mod moniteur;
+mod phrases;
+
+use tauri::Manager;
+
+fn main() {
+    tauri::Builder::default()
+        // Relancée alors qu'elle tourne déjà (peut-être cachée) : elle se montre
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| fenetres::montrer(app)))
+        .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
+        .invoke_handler(tauri::generate_handler![
+            fenetres::etat,
+            fenetres::historique,
+            fenetres::reglages,
+            fenetres::silhouette,
+            fenetres::deplacer,
+            fenetres::mesures,
+            fenetres::menu
+        ])
+        .on_menu_event(|app, e| fenetres::choix(app, e.id().as_ref()))
+        .setup(|app| {
+            let dossier = app.path().config_dir()?.join("Vigie");
+            let (cfg, erreur) = config::charger(&dossier);
+            let moniteur = moniteur::Moniteur::new(cfg.clone(), Box::new(memoire::Windows::new()));
+            app.manage(moniteur.vue.clone());
+            moniteur.demarrer();
+            fenetres::installer(app, dossier, cfg.personnage.taille, erreur)?;
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("la vigie n'a pas pu démarrer");
+}
