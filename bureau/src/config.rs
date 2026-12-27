@@ -19,17 +19,10 @@ pub const SURVEILLEES: [&str; 8] = [
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
-    pub personnage: Personnage,
     pub capteurs: Capteurs,
     pub etats: Etats,
     pub seuils: Seuils,
     pub led: Led,
-}
-
-#[derive(Clone, Debug, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct Personnage {
-    pub taille: f64,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -87,12 +80,6 @@ impl Seuils {
     }
 }
 
-impl Default for Personnage {
-    fn default() -> Self {
-        Personnage { taille: 3.0 }
-    }
-}
-
 impl Default for Capteurs {
     fn default() -> Self {
         Capteurs { url: "http://127.0.0.1:8085/data.json".into(), intervalle: 2.0, historique: 10.0 }
@@ -139,9 +126,6 @@ pub fn lire(texte: &str) -> Result<Config, String> {
     ];
     if let Some((nom, _)) = positifs.iter().find(|(_, v)| !(v.is_finite() && *v > 0.0)) {
         return Err(format!("{nom} : un nombre positif est attendu."));
-    }
-    if !(1.0..=8.0).contains(&cfg.personnage.taille) {
-        return Err("[personnage] taille : un nombre de 1 à 8 est attendu.".into());
     }
     if !(1.0..=100.0).contains(&cfg.led.intensite) {
         return Err("[led] intensite : un nombre de 1 à 100 est attendu.".into());
@@ -192,7 +176,6 @@ mod tests {
             ("[seuils]\nram = [95, 80]", "du plus petit au plus grand"),
             ("[seuils]\nrame = [80]", "rame"),
             ("[capteurs]\nintervalle = 0", "nombre positif"),
-            ("[personnage]\ntaille = 50", "de 1 à 8"),
             ("[led]\nintensite = 0", "de 1 à 100"),
             ("[led]\nadresse = \"http://jdr-station.local\"", "sans « http:// »"),
             ("[seuils", ""),

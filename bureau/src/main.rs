@@ -35,7 +35,7 @@ fn main() {
                 led::demarrer(cfg.clone(), moniteur.vue.clone());
             }
             moniteur.demarrer();
-            fenetres::installer(app, dossier, cfg.personnage.taille, erreur)?;
+            fenetres::installer(app, dossier, erreur)?;
             Ok(())
         })
         .run(tauri::generate_context!())

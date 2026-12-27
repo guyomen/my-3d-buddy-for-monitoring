@@ -11,7 +11,6 @@ const $ = (id) => document.getElementById(id);
 const toile = $("personnage");
 
 const reglages = await invoke("reglages");
-toile.style.width = toile.style.height = `${64 * reglages.taille}px`;
 const personnage = creerPersonnage(toile, humeurDe(await invoke("etat")));
 
 // ---------------------------------------------------------------- la bulle

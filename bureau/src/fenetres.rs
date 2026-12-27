@@ -6,7 +6,8 @@ use std::{fs, path::PathBuf, sync::Mutex, time::Duration};
 use tauri::menu::{CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{
-    App, AppHandle, Emitter, Manager, PhysicalPosition, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Wry,
+    App, AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl, WebviewWindow,
+    WebviewWindowBuilder, Wry,
 };
 use tauri_plugin_autostart::ManagerExt;
 use windows_sys::Win32::Foundation::{POINT, RECT};
@@ -19,11 +20,14 @@ use windows_sys::w;
 
 const PERSONNAGE: &str = "personnage";
 const MESURES: &str = "mesures";
-/// Les mêmes clés que dans js/personnage.js. Le premier est celui d'origine.
+/// Clé et nom dans le menu. Les mêmes clés que dans js/personnage.js.
 const PERSONNAGES: [(&str, &str); 3] =
     [("gabie", "Gabie, la petite vigie"), ("aurelie", "Aurélie, la méduse"), ("miku", "Mini Miku")];
+/// Clé, nom dans le menu, et pixels d'écran pour un pixel du dessin (64×64).
+const TAILLES: [(&str, &str, u32); 4] =
+    [("petite", "Petite", 2), ("normale", "Normale", 3), ("grande", "Grande", 4), ("geante", "Géante", 6)];
 const LARGEUR_MIN: f64 = 270.0; // la bulle doit rester lisible avec un petit personnage
-const HAUTEUR_BULLE: f64 = 165.0;
+const HAUTEUR_BULLE: f64 = 165.0; // la même que dans compagnon.css
 
 /// Où sont les pixels du personnage dans sa fenêtre, en pixels CSS. Une ligne = « 0011100… ».
 #[derive(Default, Deserialize)]
@@ -45,8 +49,39 @@ impl Masque {
 
 #[derive(Clone, Serialize)]
 pub struct Reglages {
-    taille: f64,
     erreur: Option<String>,
+}
+
+/// Ce que le menu retient, dans choix.json.
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(default)]
+struct Choix {
+    personnage: String,
+    taille: u32,
+}
+
+impl Default for Choix {
+    fn default() -> Self {
+        Choix { personnage: "gabie".into(), taille: 3 }
+    }
+}
+
+impl Choix {
+    /// `false` si ce n'est ni un personnage, ni une taille.
+    fn appliquer(&mut self, id: &str) -> bool {
+        if PERSONNAGES.iter().any(|(cle, _)| *cle == id) {
+            self.personnage = id.into();
+        } else if let Some((.., taille)) = TAILLES.iter().find(|(cle, ..)| *cle == id) {
+            self.taille = *taille;
+        } else {
+            return false;
+        }
+        true
+    }
+
+    fn coche(&self, id: &str) -> bool {
+        self.personnage == id || TAILLES.iter().any(|(cle, _, taille)| *cle == id && *taille == self.taille)
+    }
 }
 
 pub struct Bureau {
@@ -55,22 +90,23 @@ pub struct Bureau {
     masque: Mutex<Masque>,
     menu: Menu<Wry>,
     demarrage: CheckMenuItem<Wry>,
-    personnages: Vec<(&'static str, CheckMenuItem<Wry>)>,
-    personnage: Mutex<&'static str>,
+    choix: Mutex<Choix>,
+    /// Les lignes des sous-menus Personnage et Taille.
+    lignes: Vec<CheckMenuItem<Wry>>,
 }
 
 #[derive(Serialize)]
 pub struct Affichage {
     #[serde(flatten)]
     instantane: Instantane,
-    personnage: &'static str,
+    personnage: String,
 }
 
 // ---------------------------------------------------------------- commandes appelées par les pages
 
 #[tauri::command]
 pub fn etat(vue: State<'_, Vue>, bureau: State<'_, Bureau>) -> Affichage {
-    let personnage = *bureau.personnage.lock().unwrap_or_else(|e| e.into_inner());
+    let personnage = bureau.choix.lock().unwrap_or_else(|e| e.into_inner()).personnage.clone();
     Affichage { instantane: vue.instantane(), personnage }
 }
 
@@ -158,37 +194,74 @@ pub fn choix(app: &AppHandle, id: &str) {
             let _ = std::process::Command::new("notepad.exe").arg(fichier).spawn();
         }
         "quitter" => app.exit(0),
-        _ => changer_de_personnage(&app.state::<Bureau>(), id),
+        _ => choisir(app, id),
     }
 }
 
-/// Les pages le voient à leur prochaine lecture de l'état, dans la seconde.
-fn changer_de_personnage(bureau: &Bureau, id: &str) {
-    let Some((cle, _)) = PERSONNAGES.iter().find(|(cle, _)| *cle == id) else { return };
-    *bureau.personnage.lock().unwrap_or_else(|e| e.into_inner()) = cle;
-    for (autre, ligne) in &bureau.personnages {
-        let _ = ligne.set_checked(autre == cle);
+fn choisir(app: &AppHandle, id: &str) {
+    let bureau = app.state::<Bureau>();
+    let choix = {
+        let mut choix = bureau.choix.lock().unwrap_or_else(|e| e.into_inner());
+        if !choix.appliquer(id) {
+            return;
+        }
+        choix.clone() // les pages voient le nouveau personnage en lisant l'état, dans la seconde
+    };
+    for ligne in &bureau.lignes {
+        let _ = ligne.set_checked(choix.coche(ligne.id().as_ref()));
     }
-    let _ = fs::write(bureau.dossier.join("personnage.txt"), cle);
+    if let Ok(texte) = serde_json::to_string(&choix) {
+        let _ = fs::write(bureau.dossier.join("choix.json"), texte);
+    }
+    if let Some(f) = app.get_webview_window(PERSONNAGE) {
+        let _ = redimensionner(&f, choix.taille);
+    }
 }
 
-pub fn installer(app: &mut App, dossier: PathBuf, taille: f64, erreur: Option<String>) -> tauri::Result<()> {
+fn dimensions(taille: u32) -> LogicalSize<f64> {
+    let cote = f64::from(64 * taille);
+    LogicalSize::new(cote.max(LARGEUR_MIN), cote + HAUTEUR_BULLE)
+}
+
+/// Les pieds restent où ils sont, sauf si le personnage sortait de l'écran. La page suit la taille de sa fenêtre.
+fn redimensionner(f: &WebviewWindow, taille: u32) -> tauri::Result<()> {
+    let (avant, coin) = (f.outer_size()?.cast::<i32>(), f.outer_position()?);
+    let apres: PhysicalSize<i32> = dimensions(taille).to_physical(f.scale_factor()?);
+    if apres == avant {
+        return Ok(());
+    }
+    let (mut x, mut y) = (coin.x + (avant.width - apres.width) / 2, coin.y + avant.height - apres.height);
+    if let Some(ecran) = f.current_monitor()? {
+        let (p, t) = (ecran.position(), ecran.size().cast::<i32>());
+        x = x.max(p.x).min(p.x + t.width - apres.width);
+        y = y.max(p.y).min(p.y + t.height - apres.height);
+    }
+    f.set_size(apres)?;
+    f.set_position(PhysicalPosition::new(x, y))
+}
+
+pub fn installer(app: &mut App, dossier: PathBuf, erreur: Option<String>) -> tauri::Result<()> {
     let ligne = |id: &str, texte: &str| MenuItem::with_id(app, id, texte, true, None::<&str>);
     let actif = app.autolaunch().is_enabled().unwrap_or(false);
     let demarrage = CheckMenuItem::with_id(app, "demarrage", "Lancer avec Windows", true, actif, None::<&str>)?;
-    let garde = fs::read_to_string(dossier.join("personnage.txt")).unwrap_or_default();
-    let choisi = PERSONNAGES.iter().find(|(cle, _)| *cle == garde.trim()).unwrap_or(&PERSONNAGES[0]).0;
-    let mut personnages = vec![];
-    for (cle, nom) in PERSONNAGES {
-        personnages.push((cle, CheckMenuItem::with_id(app, cle, nom, true, cle == choisi, None::<&str>)?));
-    }
-    let lignes: Vec<_> = personnages.iter().map(|(_, ligne)| ligne as &dyn IsMenuItem<Wry>).collect();
+    let choix: Choix = fs::read_to_string(dossier.join("choix.json"))
+        .ok()
+        .and_then(|texte| serde_json::from_str(&texte).ok())
+        .unwrap_or_default();
+    let coche = |id: &str, nom: &str| CheckMenuItem::with_id(app, id, nom, true, choix.coche(id), None::<&str>);
+    let personnages = PERSONNAGES.iter().map(|(cle, nom)| coche(cle, nom)).collect::<Result<Vec<_>, _>>()?;
+    let tailles = TAILLES.iter().map(|(cle, nom, _)| coche(cle, nom)).collect::<Result<Vec<_>, _>>()?;
+    let sous_menu = |titre: &str, lignes: &[CheckMenuItem<Wry>]| {
+        let lignes: Vec<_> = lignes.iter().map(|ligne| ligne as &dyn IsMenuItem<Wry>).collect();
+        Submenu::with_items(app, titre, true, &lignes)
+    };
     let menu = Menu::with_items(
         app,
         &[
             &ligne("mesures", "Voir les mesures")?,
             &ligne("visible", "Montrer ou cacher le personnage")?,
-            &Submenu::with_items(app, "Personnage", true, &lignes)?,
+            &sous_menu("Personnage", &personnages)?,
+            &sous_menu("Taille", &tailles)?,
             &demarrage,
             &ligne("capteurs", "Relancer LibreHardwareMonitor")?,
             &ligne("reglages", "Réglages…")?,
@@ -209,17 +282,18 @@ pub fn installer(app: &mut App, dossier: PathBuf, taille: f64, erreur: Option<St
         .build(app)?;
     app.manage(Bureau {
         dossier: dossier.clone(),
-        reglages: Reglages { taille, erreur },
+        reglages: Reglages { erreur },
         masque: Mutex::default(),
         menu,
         demarrage,
-        personnages,
-        personnage: Mutex::new(choisi),
+        lignes: [personnages, tailles].concat(),
+        choix: Mutex::new(choix.clone()),
     });
 
+    let taille = dimensions(choix.taille);
     let f = WebviewWindowBuilder::new(app, PERSONNAGE, WebviewUrl::App("compagnon.html".into()))
         .title("Personnage de la vigie")
-        .inner_size((64.0 * taille).max(LARGEUR_MIN), 64.0 * taille + HAUTEUR_BULLE)
+        .inner_size(taille.width, taille.height)
         .transparent(true)
         .decorations(false)
         .shadow(false)
@@ -316,6 +390,21 @@ mod tests {
             assert!(liste.contains(&format!("\"./personnages/{cle}.js\"")), "{cle}");
             assert!(fs::exists(format!("{pages}/personnages/{cle}.js")).unwrap(), "{cle}");
         }
+    }
+
+    #[test]
+    fn choix_du_menu() {
+        let mut choix: Choix = serde_json::from_str(r#"{"personnage":"aurelie"}"#).unwrap();
+        assert_eq!(choix.taille, 3);
+        assert!(choix.appliquer("miku") && choix.appliquer("grande") && !choix.appliquer("quitter"));
+        let ids = PERSONNAGES.iter().map(|p| p.0).chain(TAILLES.iter().map(|t| t.0));
+        assert_eq!(ids.filter(|id| choix.coche(id)).collect::<Vec<_>>(), ["miku", "grande"]);
+    }
+
+    #[test]
+    fn la_page_laisse_la_meme_place_a_la_bulle() {
+        let css = include_str!("../../src/vigie/static/compagnon.css");
+        assert!(css.contains(&format!("height: calc(100vh - {HAUTEUR_BULLE}px)")));
     }
 
     #[test]

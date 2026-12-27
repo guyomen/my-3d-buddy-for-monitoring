@@ -9,6 +9,8 @@ Il y en a trois, à choisir par un clic droit, *Personnage* :
 - **Aurélie**, la méduse maître-nageuse, qui change de couleur tout entière ;
 - **Mini Miku**, dont le voyant du casque change de couleur.
 
+Leur taille se choisit au même endroit : *Taille*, de petite à géante.
+
 Elles font la sieste quand il ne se passe rien, s'agitent quand le PC travaille, transpirent quand ça chauffe, s'emmêlent quand
 la place manque et paniquent quand c'est grave.
 
@@ -47,8 +49,8 @@ Quand la mémoire se remplit, la bulle nomme les deux programmes qui en prennent
 liste (*Qui utilise la mémoire*). Ce qu'un projet lance est compté avec lui : `llama-server` apparaît sous le nom du projet
 qui l'a démarré. La mémoire virtuelle ne déclenche une alerte que si Windows ne peut plus agrandir son fichier d'échange.
 
-Un seuil doit être dépassé 6 secondes de suite : les pointes sont ignorées. Les réglages, dont la taille du personnage, sont
-dans `%APPDATA%\Vigie\config.toml` (menu *Réglages…*) ; relancez la vigie après une modification.
+Un seuil doit être dépassé 6 secondes de suite : les pointes sont ignorées. Les réglages sont dans
+`%APPDATA%\Vigie\config.toml` (menu *Réglages…*) ; relancez la vigie après une modification.
 
 ## Une LED qui suit la température (facultatif, pour bricoleurs)
 
