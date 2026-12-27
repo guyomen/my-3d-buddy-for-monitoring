@@ -20,7 +20,8 @@ use windows_sys::w;
 const PERSONNAGE: &str = "personnage";
 const MESURES: &str = "mesures";
 /// Les mêmes clés que dans js/personnage.js. Le premier est celui d'origine.
-const PERSONNAGES: [(&str, &str); 2] = [("gabie", "Gabie, la petite vigie"), ("aurelie", "Aurélie, la méduse")];
+const PERSONNAGES: [(&str, &str); 3] =
+    [("gabie", "Gabie, la petite vigie"), ("aurelie", "Aurélie, la méduse"), ("miku", "Mini Miku")];
 const LARGEUR_MIN: f64 = 270.0; // la bulle doit rester lisible avec un petit personnage
 const HAUTEUR_BULLE: f64 = 165.0;
 

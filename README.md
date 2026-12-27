@@ -3,10 +3,11 @@
 Un petit personnage en pixel art flotte sur le bureau et surveille le PC : températures, charge, mémoire, disque. Sa couleur
 dit s'il a chaud : bleu, vert, jaune, rouge, puis mauve quand c'est trop.
 
-Il y en a deux, à choisir par un clic droit, *Personnage* :
+Il y en a trois, à choisir par un clic droit, *Personnage* :
 
 - **Gabie**, la petite vigie du grand mât, dont les cheveux changent de couleur ;
-- **Aurélie**, la méduse maître-nageuse, qui change de couleur tout entière.
+- **Aurélie**, la méduse maître-nageuse, qui change de couleur tout entière ;
+- **Mini Miku**, dont le voyant du casque change de couleur.
 
 Elles font la sieste quand il ne se passe rien, s'agitent quand le PC travaille, transpirent quand ça chauffe, s'emmêlent quand
 la place manque et paniquent quand c'est grave.
@@ -116,8 +117,15 @@ Elle sert aussi à voir une humeur sans chauffer le PC : `http://127.0.0.1:5070/
 
 ## Licence
 
-Le code est dans le domaine public ([Unlicense](LICENSE)) : faites-en ce que vous voulez, sans garantie. Il a été écrit avec
+Le projet est dans le domaine public ([Unlicense](LICENSE)) : faites-en ce que vous voulez, sans garantie. Il a été écrit avec
 une IA (Claude).
 
-Gabie et Aurélie sont des personnages originaux, dessinés par le code du projet. L'application est gratuite : si on vous la vend, ou si vous
-la trouvez ailleurs que sur [ce dépôt](https://github.com/guyomen/my-3d-buddy-for-monitoring), méfiez-vous.
+Gabie et Aurélie sont des personnages originaux.
+
+**Exception : Mini Miku**, un dessin de fan (`js/personnages/miku.js`), sans lien avec Crypton. *This software features an
+adaptation of Hatsune Miku, © Crypton Future Media, Inc. 2007, licensed under a
+[CC BY-NC](https://creativecommons.org/licenses/by-nc/3.0/).* Ce dessin est donc sous cette licence : pas d'usage commercial. Si
+vous voulez vendre quelque chose à partir de ce projet, retirez-le.
+
+L'application est gratuite : si on vous la vend, ou si vous la trouvez ailleurs que sur
+[ce dépôt](https://github.com/guyomen/my-3d-buddy-for-monitoring), méfiez-vous.

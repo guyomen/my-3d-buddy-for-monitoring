@@ -3,10 +3,11 @@
 import { H, L } from "./dessin.js";
 import * as aurelie from "./personnages/aurelie.js";
 import * as gabie from "./personnages/gabie.js";
+import * as miku from "./personnages/miku.js";
 
 // Chacun offre NOM, TETE (le cadre de son icône) et dessiner(etat, t), qui rend 64×64 couleurs « #rrggbb » ou null.
 // Les mêmes clés que dans bureau/src/fenetres.rs, qui en fait un menu.
-const PERSONNAGES = { gabie, aurelie }, IMAGES_PAR_SECONDE = 10;
+const PERSONNAGES = { gabie, aurelie, miku }, IMAGES_PAR_SECONDE = 10;
 const INCONNU = { humeur: "deconnecte", nom: "", cause: "place", energie: 0 };      // avant le premier relevé
 
 export function creerPersonnage(toile, etat = INCONNU) {
