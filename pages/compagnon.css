@@ -13,3 +13,8 @@ canvas.modele { aspect-ratio: 1.4; image-rendering: auto; }       /* de la place
 .bulle #gourmands { margin-top: 4px; font-size: 13px; overflow-wrap: anywhere; }
 .bulle #resume { margin-top: 4px; color: var(--encre-2); font-size: 12px; }
 .bulle::after { content: ""; position: absolute; bottom: -7px; left: calc(50% - 6px); width: 10px; height: 10px; border: solid var(--bord); border-width: 0 2px 2px 0; background: var(--surface); transform: rotate(45deg); }
+/* Les cœurs d'une caresse */
+.coeur { position: fixed; z-index: 2; pointer-events: none; color: #ff5c8a; font-size: 16px; text-shadow: 0 0 2px var(--surface); opacity: 0; animation: monter 1.2s ease-out forwards; }
+@keyframes monter { 15% { opacity: 1; } to { opacity: 0; translate: 0 -48px; } }
+@keyframes paraitre { 15%, 70% { opacity: 1; } to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .coeur { animation-name: paraitre; } }

@@ -133,6 +133,9 @@ export class Corps {
   /** Un signe de la main, sauf si elle est occupée à marcher, à grimper ou si on la tient. */
   saluer() { if (!this.portee && !this.geste) this.jouer("coucou"); }
 
+  /** Un mouvement joyeux, aux mêmes conditions que le salut. Assise, elle ne peut qu'applaudir. */
+  caresser() { if (!this.portee && !this.geste) this.jouer(this.surSiege ? "applaudit" : auHasard(["saute", "applaudit", "tour"])); }
+
   /** Ce que la promenade lui fait faire : un mouvement conduit, ou null ; sens : -1 vers la gauche de l'écran, 1 vers la droite. */
   conduire(geste, sens) {
     this.sens = sens || this.sens;

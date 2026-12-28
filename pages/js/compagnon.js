@@ -1,4 +1,5 @@
 // Le personnage flottant de l'application de bureau : une bulle quand il y a quelque chose à dire, un clic pour les mesures.
+import { creerCaresse } from "./caresse.js";
 import { degres, insecable, pourcent } from "./format.js";
 import { humeurDe } from "./humeurs.js";
 import { creerPersonnage } from "./personnage.js";
@@ -7,6 +8,9 @@ import { lireEtat } from "./source.js";
 const { core: { invoke }, event: { listen } } = window.__TAURI__;
 const BAVARDAGE = { tranquille: 5, occupe: 5, repos: 0, attention: 15, alerte: Infinity, deconnecte: 15 };   // secondes de bulle
 const SEUIL_GLISSER = 4, LIGNES = 64, COLONNES = 92;             // de la silhouette ; un dessin est carré, un modèle 3D est plus large
+const CALINS = ["Hihi, ça chatouille !", "Oh, merci ! ♥", "Encore, encore !", "J'adore ça ♪", "Tu me gâtes !"];
+const REVEILS = ["Hein ? Je ne dormais pas !", "Mmh… oh, coucou !", "Je me reposais juste les yeux !", "Oh, quelle belle sieste !"];
+const DUREE_CALIN = 3500, DUREE_REVEIL = 30000;                  // millisecondes
 const $ = (id) => document.getElementById(id);
 
 const reglages = await invoke("reglages");
@@ -14,15 +18,19 @@ const personnage = creerPersonnage($("personnage"), humeurDe(await invoke("etat"
 
 // ---------------------------------------------------------------- la bulle
 let etat = null, sujet = null, finBulle = 0, survol = false, annonce = null, excuse = null, plafond = 0;
+let calin = null, reveil = 0, phraseReveil = "";                // reveil : jusqu'à quand une caresse la tient hors de sa sieste
 
 function afficherBulle() {
   const erreur = personnage.erreur ?? (reglages.erreur && performance.now() < 20000 ? `config.toml : ${reglages.erreur}` : null);
   $("bulle").hidden = !erreur && (!etat || !(survol || performance.now() < finBulle));
   if (excuse && performance.now() > excuse.fin) excuse = null;
   if (annonce && performance.now() > annonce.fin) annonce = null;
-  const dit = annonce ?? excuse;
+  if (calin && performance.now() > calin.fin) calin = null;
+  const dit = annonce ?? excuse ?? calin;
   if (dit && !erreur) $("bulle").hidden = false;
-  $("phrase").textContent = insecable(erreur ?? dit?.texte ?? etat?.phrase ?? "");
+  // Réveillée, elle ne répète pas qu'elle dort
+  const phrase = performance.now() < reveil ? phraseReveil : etat?.phrase;
+  $("phrase").textContent = insecable(erreur ?? dit?.texte ?? phrase ?? "");
   $("gourmands").hidden = Boolean(erreur ?? dit) || !etat?.gourmands;
   $("gourmands").textContent = insecable(`Surtout : ${etat?.gourmands}.`);
   $("resume").hidden = !survol || !etat?.releve;
@@ -34,20 +42,54 @@ function afficherBulle() {
   $("bulle").style.translate = `0 ${Math.max(0, plafond + 4 - $("bulle").offsetTop)}px`;
 }
 
+/** Ce que le personnage joue : l'humeur du PC, sauf si on vient de la tirer de sa sieste. */
+function jouee() {
+  return humeurDe(performance.now() < reveil ? { ...etat, etat: "tranquille" } : etat);
+}
+
 async function rafraichir() {
   etat = await invoke("etat");
   const nouveau = etat.personnage + etat.etat + (etat.problemes[0]?.mesure ?? "");
   if (nouveau !== sujet) {
     sujet = nouveau;
     finBulle = performance.now() + BAVARDAGE[etat.etat] * 1000;
-    excuse = null;                             // ce qui arrive au PC passe avant les bêtises
+    excuse = calin = null;                     // ce qui arrive au PC passe avant les bêtises et les câlins
     if (etat.etat === "alerte") annonce = null;
     reinitialiserSilhouette();
   }
-  personnage.changer(humeurDe(etat));
+  if (etat.etat !== "repos") reveil = 0;
+  personnage.changer(jouee());
   afficherBulle();
 }
 setInterval(rafraichir, 1000);
+
+// ---------------------------------------------------------------- les caresses
+const caresse = creerCaresse(), auHasard = (liste) => liste[Math.floor(Math.random() * liste.length)];
+
+function caresser(x, y) {
+  const dort = etat.etat === "repos" && performance.now() >= reveil;
+  if (etat.etat === "repos") reveil = performance.now() + DUREE_REVEIL;
+  const texte = auHasard(dort ? REVEILS : CALINS);
+  if (dort) phraseReveil = texte;
+  calin = { texte, fin: performance.now() + DUREE_CALIN };
+  personnage.changer(jouee());
+  if (!dort) personnage.caresser();              // au réveil, elle s'étire : c'est le changement d'humeur qui le fait
+  envoyerCoeurs(x, y);
+  afficherBulle();
+}
+
+// Des éléments à part, pas des pixels du personnage : ils n'entrent pas dans la silhouette et laissent passer les clics
+function envoyerCoeurs(x, y) {
+  for (const [i, ecart] of [-16, 4, 18].entries()) {
+    const coeur = document.createElement("span");
+    coeur.className = "coeur";
+    coeur.textContent = "♥";
+    coeur.setAttribute("aria-hidden", "true");
+    Object.assign(coeur.style, { left: `${x + ecart}px`, top: `${y - 20}px`, animationDelay: `${i * 0.18}s` });
+    coeur.addEventListener("animationend", () => coeur.remove());
+    document.body.append(coeur);
+  }
+}
 
 // ---------------------------------------------------------------- la silhouette
 // Windows demande où sont les pixels du personnage : ailleurs, les clics vont à la fenêtre du dessous. On additionne les
@@ -94,6 +136,10 @@ addEventListener("contextmenu", (e) => { e.preventDefault(); invoke("menu"); });
 let appui = null;
 addEventListener("pointerdown", (e) => { if (e.button === 0 && e.target.localName === "canvas") appui = [e.screenX, e.screenY]; });
 addEventListener("pointermove", (e) => {
+  // screenX : une fenêtre qui avance sous une souris immobile ne la caresse pas
+  if (!e.buttons && e.target.localName === "canvas" && etat && etat.etat !== "alerte" && caresse(e.screenX, performance.now())) {
+    caresser(e.clientX, e.clientY);
+  }
   if (appui && Math.hypot(e.screenX - appui[0], e.screenY - appui[1]) > SEUIL_GLISSER) { appui = null; personnage.porter(); invoke("deplacer"); }
 });
 addEventListener("pointerup", () => { if (appui) invoke("mesures"); appui = null; });

@@ -1,7 +1,7 @@
 //! Le personnage flottant, la fenêtre des mesures, l'icône près de l'horloge.
 use crate::ecran;
 use crate::moniteur::{Historique, Instantane, Vue};
-use crate::promenade::{Farce, Gabarit, Geste, Mode, Moment, Monde, Promeneur};
+use crate::promenade::{Farce, Gabarit, Geste, Mode, Moment, Monde, Promeneur, Trace};
 use crate::{capteurs, maj, minuteur, modeles, reglages};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -530,7 +530,9 @@ fn suivre(f: WebviewWindow, fichier: PathBuf, mut ecrite: (i32, i32)) -> tauri::
         let mut promenade = Promenade::new(fenetre);
         let mut avant = Instant::now();
         loop {
-            std::thread::sleep(Duration::from_millis(if promenade.promeneur.bouge() { 16 } else { 40 }));
+            // Tenu à la souris, on la suit de près : son élan se mesure sur quelques images
+            let vif = promenade.porte || promenade.promeneur.bouge();
+            std::thread::sleep(Duration::from_millis(if vif { 16 } else { 40 }));
             let dt = avant.elapsed().as_secs_f64().min(0.1);
             avant = Instant::now();
             let hwnd = fenetre as _;
@@ -546,7 +548,7 @@ fn suivre(f: WebviewWindow, fichier: PathBuf, mut ecrite: (i32, i32)) -> tauri::
             if !lu || echelle <= 0.0 {
                 continue;
             }
-            promenade.avancer(&f, dt, cadre, echelle, appuye, dessus && regard < 3.0, souris.x);
+            promenade.avancer(&f, dt, cadre, echelle, appuye, dessus && regard < 3.0, souris);
             // Bouton enfoncé : un déplacement est en cours (d'elle, ou de quelque chose qui passe au-dessus)
             if appuye {
                 vue = None;
@@ -590,6 +592,7 @@ struct Promenade {
     monde: Monde,
     age_monde: f64,
     porte: bool,
+    trace: Trace,
     geste: Option<Geste>,
     excuse: Option<&'static str>,
     plafond: i32,
@@ -604,6 +607,7 @@ impl Promenade {
             monde: Monde::default(),
             age_monde: f64::INFINITY,
             porte: false,
+            trace: Trace::default(),
             geste: None,
             excuse: None,
             plafond: 0,
@@ -619,8 +623,9 @@ impl Promenade {
         echelle: f64,
         appuye: bool,
         retenu: bool,
-        souris: i32,
+        souris: POINT,
     ) {
+        self.trace.noter(dt, souris.x.into(), souris.y.into());
         let bureau = f.state::<Bureau>();
         let mode = bureau.choix.lock().unwrap_or_else(|e| e.into_inner()).mode();
         let r = *bureau.reperes.lock().unwrap_or_else(|e| e.into_inner());
@@ -664,7 +669,7 @@ impl Promenade {
             if !appuye {
                 self.porte = false;
                 bureau.porte.store(false, Relaxed);
-                p.lacher(&self.monde, &g);
+                p.lancer(&self.monde, &g, self.trace.vitesse(), echelle);
             }
         }
         if !self.monde.plein_ecran {
@@ -674,7 +679,7 @@ impl Promenade {
                 sieste: instantane.etat.etat == "repos",
                 retenu,
                 personne: !appuye && ecran::inactivite() > 4.0,
-                souris: souris.into(),
+                souris: souris.x.into(),
             };
             match p.pas(dt, &self.monde, &g, moment) {
                 Some(Farce::Reduire(id)) => ecran::reduire(id),

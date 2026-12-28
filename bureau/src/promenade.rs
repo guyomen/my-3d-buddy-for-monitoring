@@ -3,6 +3,7 @@
 //!
 //! Le haut des fenêtres et le bas de l'écran sont des appuis. Le personnage passe devant les fenêtres : il peut donc grimper
 //! n'importe où sur leur face. (x, y) est le point par lequel il tient à son appui : ses pieds, ou son siège quand il est assis.
+use std::collections::VecDeque;
 use std::f64::consts::TAU;
 
 const ESCALADE: f64 = 0.45; // hauteurs de personnage par seconde
@@ -16,6 +17,11 @@ const CHUTE_MAX: f64 = 7.0;
 const PORTEE: f64 = 2.2; // le plus long saut à plat
 const HAUTEUR_SAUT: f64 = 0.9; // jusqu'où il saute sans s'aider des mains
 const HAUTEUR_ACCROCHE: f64 = 1.7; // jusqu'où il attrape un rebord en sautant
+// Le lancer. Les vitesses sont en pixels CSS par seconde : la main va aussi vite, quelle que soit la taille du personnage
+const SEUIL_LANCER: f64 = 800.0; // en dessous, on l'a posé
+const VITESSE_MAX: f64 = 3000.0;
+const REBOND: f64 = 0.45; // ce qu'il reste de vitesse après un bord d'écran : un rebond mou
+const MEMOIRE: f64 = 0.08; // secondes de trajet de la souris qui font son élan
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Mode {
@@ -136,6 +142,34 @@ impl Monde {
         self.fenetres.iter().find(|f| f.id == id)
     }
 
+    /// Ce point est sur un écran, hors de la barre des tâches.
+    fn contient(&self, x: f64, y: f64) -> bool {
+        let dans = |c: Cadre| c.gauche <= x && x <= c.droite && c.haut <= y && y <= c.bas;
+        self.ecrans.iter().any(|e| dans(e.travail))
+    }
+
+    /// Des pieds à la tête et d'un flanc à l'autre, on le voit en entier, quitte à être à cheval sur deux écrans.
+    fn tient(&self, x: f64, y: f64, taille: f64) -> bool {
+        let (flanc, milieu) = (0.25 * taille, y - 0.5 * taille);
+        self.contient(x, y)
+            && self.contient(x, y - taille)
+            && self.contient(x - flanc, milieu)
+            && self.contient(x + flanc, milieu)
+    }
+
+    /// La place la plus proche où on le voit en entier.
+    fn ramener(&self, x: f64, y: f64, taille: f64) -> (f64, f64) {
+        if self.tient(x, y, taille) {
+            return (x, y);
+        }
+        let places = self.ecrans.iter().map(|e| {
+            let (t, flanc) = (e.travail, 0.25 * taille);
+            (x.max(t.gauche + flanc).min(t.droite - flanc), y.max(t.haut + taille).min(t.bas))
+        });
+        let loin = |p: &(f64, f64)| (p.0 - x).hypot(p.1 - y);
+        places.min_by(|a, b| loin(a).total_cmp(&loin(b))).unwrap_or((x, y))
+    }
+
     /// Le coin d'où l'on mesure : quand la fenêtre bouge, ce qui est dessus bouge avec.
     fn origine(&self, id: Id) -> Option<(f64, f64)> {
         match id {
@@ -197,6 +231,11 @@ enum Etat {
     Chute {
         vitesse: f64,
     },
+    /// On l'a lancé : en pixels par seconde.
+    Vol {
+        vx: f64,
+        vy: f64,
+    },
     Grimpe {
         cible: Cible,
     },
@@ -213,6 +252,33 @@ enum Etat {
         depart: f64,
         t: f64,
     },
+}
+
+/// Où est passée la souris depuis peu : sa vitesse au moment où elle lâche.
+#[derive(Default)]
+pub struct Trace {
+    /// (quand, x, y)
+    points: VecDeque<(f64, f64, f64)>,
+    t: f64,
+}
+
+impl Trace {
+    pub fn noter(&mut self, dt: f64, x: f64, y: f64) {
+        self.t += dt;
+        self.points.push_back((self.t, x, y));
+        // Il reste un point d'au moins MEMOIRE secondes : d'où elle vient
+        while self.points.len() > 2 && self.points[1].0 <= self.t - MEMOIRE {
+            self.points.pop_front();
+        }
+    }
+
+    /// En pixels par seconde.
+    pub fn vitesse(&self) -> (f64, f64) {
+        match (self.points.front(), self.points.back()) {
+            (Some(a), Some(b)) if b.0 > a.0 => ((b.1 - a.1) / (b.0 - a.0), (b.2 - a.2) / (b.0 - a.0)),
+            _ => (0.0, 0.0),
+        }
+    }
 }
 
 /// Ce que le reste de l'application sait du moment.
@@ -365,6 +431,23 @@ impl Promeneur {
         }
     }
 
+    /// Lâché en plein mouvement, pendant une promenade, il garde l'élan de la souris ; sinon, comme `lacher`.
+    pub fn lancer(&mut self, monde: &Monde, g: &Gabarit, (vx, vy): (f64, f64), echelle: f64) {
+        self.lacher(monde, g);
+        let vitesse = vx.hypot(vy);
+        // Seuls les modes qui promènent le font tomber quand on le lâche
+        if !matches!(self.etat, Etat::Chute { .. }) || vitesse < SEUIL_LANCER * echelle || monde.ecrans.is_empty() {
+            return;
+        }
+        let bride = (VITESSE_MAX * echelle / vitesse).min(1.0);
+        // Lâché à moitié dehors, il rentre d'abord
+        (self.x, self.y) = monde.ramener(self.x, self.y, g.taille);
+        if vx != 0.0 {
+            self.sens = if vx > 0.0 { 1 } else { -1 };
+        }
+        self.etat = Etat::Vol { vx: vx * bride, vy: vy * bride };
+    }
+
     /// Le rebord le plus proche de son siège, entre sa poitrine et un peu sous ses pieds.
     fn chercher_un_siege(&mut self, monde: &Monde, g: &Gabarit) {
         let haut = self.haut(g);
@@ -416,6 +499,7 @@ impl Promeneur {
             Etat::Regarde { reste, .. } if reste <= REGARD => Some("vise"),
             Etat::Saut { .. } => Some("saut"),
             Etat::Chute { .. } => Some("chute"),
+            Etat::Vol { vy, .. } => Some(if vy < 0.0 { "saut" } else { "chute" }),
             Etat::Grimpe { .. } => Some("grimpe"),
             Etat::Suspendu { .. } => Some("suspendue"),
             Etat::Hisse { .. } => Some("hisse"),
@@ -528,6 +612,7 @@ impl Promeneur {
                 }
             }
             Etat::Chute { vitesse } => self.tomber(dt, vitesse, monde, &appuis, g),
+            Etat::Vol { vx, vy } => self.voler(dt, (vx, vy), monde, &appuis, g),
             Etat::Grimpe { cible } | Etat::Suspendu { cible, .. } | Etat::Hisse { cible, .. } => {
                 let Some(((x, y), a)) = point(cible).and_then(|p| Some((p, self.sur(&appuis, cible.id, p.0, 1.0)?)))
                 else {
@@ -619,6 +704,45 @@ impl Promeneur {
                 self.etat = Etat::Chute { vitesse };
             }
         }
+    }
+
+    /// En cloche, en rebondissant sur les bords des écrans ; en redescendant, il se pose comme après une chute.
+    fn voler(&mut self, dt: f64, (mut vx, mut vy): (f64, f64), monde: &Monde, appuis: &[Appui], g: &Gabarit) {
+        // Un écran a disparu en plein vol
+        if !monde.contient(self.x, self.y) {
+            self.etat = Etat::Chute { vitesse: 0.0 };
+            return;
+        }
+        vy = (vy + PESANTEUR * g.taille * dt).min(CHUTE_MAX * g.taille);
+        // Par petits pas : il rebondit au bord même, sans le traverser
+        let pas = (vx.hypot(vy) * dt / (0.05 * g.taille)).ceil().max(1.0);
+        for _ in 0..pas as usize {
+            let x = self.x + vx * dt / pas;
+            // Déjà à cheval sur un bord, il a le droit de s'en dégager ; ses pieds, eux, ne sortent jamais
+            if monde.contient(x, self.y) && (monde.tient(x, self.y, g.taille) || !monde.tient(self.x, self.y, g.taille))
+            {
+                self.x = x;
+            } else {
+                vx *= -REBOND;
+                self.sens = -self.sens;
+            }
+            let y = self.y + vy * dt / pas;
+            if vy > 0.0 {
+                let dessous = appuis
+                    .iter()
+                    .filter(|a| a.gauche <= self.x && self.x <= a.droite && self.y <= a.y + 1.0 && a.y <= y)
+                    .min_by(|a, b| a.y.total_cmp(&b.y));
+                if let Some(a) = dessous {
+                    return self.atterrir(*a, monde);
+                }
+            }
+            if monde.contient(self.x, y) && (vy > 0.0 || monde.contient(self.x, y - g.taille)) {
+                self.y = y;
+            } else {
+                vy *= -REBOND;
+            }
+        }
+        self.etat = Etat::Vol { vx, vy };
     }
 
     fn decider(&mut self, monde: &Monde, appuis: &[Appui], g: &Gabarit, moment: Moment) {
@@ -1048,5 +1172,96 @@ mod tests {
             assert_eq!(p.pas(DT, &monde, &G, Moment::default()), None);
             assert!(p.excuse().is_none());
         }
+    }
+
+    /// Saisi puis lancé ; vérifie à chaque image qu'on le voit, jusqu'à ce qu'il soit posé.
+    fn lancer(p: &mut Promeneur, monde: &Monde, vitesse: (f64, f64)) -> (f64, f64) {
+        p.saisir();
+        p.lancer(monde, &G, vitesse, 1.0);
+        assert!(matches!(p.etat, Etat::Vol { .. }), "{:?}", p.etat);
+        let (mut gauche, mut droite) = (p.x, p.x);
+        for _ in 0..600 {
+            p.pas(DT, monde, &G, Moment::default());
+            assert!(monde.contient(p.x, p.y) && monde.contient(p.x, p.y - G.taille), "{}, {}", p.x, p.y);
+            (gauche, droite) = (gauche.min(p.x), droite.max(p.x));
+            if !matches!(p.etat, Etat::Vol { .. }) {
+                assert!(p.appui.is_some() && matches!(p.etat, Etat::Debout { .. }), "{:?}", p.etat);
+                return (gauche, droite);
+            }
+        }
+        panic!("toujours en l'air : {}, {}", p.x, p.y);
+    }
+
+    #[test]
+    fn lancee_fort_elle_rebondit_et_retombe_sur_l_ecran() {
+        let monde = bureau(vec![]);
+        for vx in [-9000.0, 9000.0] {
+            let mut p = promeneur(Mode::Aventure, 960.0, 600.0);
+            let (gauche, droite) = lancer(&mut p, &monde, (vx, -6000.0));
+            // Elle est allée jusqu'au bord, et en est revenue
+            let (bord, retour) = if vx < 0.0 { (gauche, p.x - gauche) } else { (1920.0 - droite, droite - p.x) };
+            assert!(bord < 0.3 * G.taille && retour > 0.0, "{gauche} {droite} {}", p.x);
+            assert!(p.au_sol() && p.y == 1032.0);
+        }
+        // Lâchée à moitié dehors, elle rentre
+        let mut p = promeneur(Mode::Souris, 1915.0, 100.0);
+        lancer(&mut p, &monde, (3000.0, 0.0));
+    }
+
+    #[test]
+    fn lachee_doucement_rien_ne_change() {
+        let monde = bureau(vec![]);
+        let mut p = promeneur(Mode::Aventure, 900.0, 500.0);
+        p.saisir();
+        p.lancer(&monde, &G, (500.0, -300.0), 1.0);
+        assert_eq!(p.etat, Etat::Chute { vitesse: 0.0 });
+        // Le même geste, sur un écran à 200 % : la main va deux fois moins vite
+        p.saisir();
+        p.lancer(&monde, &G, (1200.0, 0.0), 2.0);
+        assert_eq!(p.etat, Etat::Chute { vitesse: 0.0 });
+    }
+
+    #[test]
+    fn on_ne_lance_pas_en_mode_simple_ni_sur_fenetre() {
+        let monde = bureau(vec![fenetre(1, cadre(500.0, 400.0, 1100.0, 800.0))]);
+        for mode in [Mode::Simple, Mode::Fenetre] {
+            let mut p = promeneur(mode, 700.0, 200.0);
+            p.saisir();
+            p.lancer(&monde, &G, (5000.0, -5000.0), 1.0);
+            passer(&mut p, &monde, 1.0);
+            assert_eq!((p.etat, p.x, p.y), (Etat::Libre, 700.0, 200.0));
+        }
+    }
+
+    #[test]
+    fn d_un_ecran_a_l_autre_plus_petit() {
+        let mut monde = bureau(vec![]);
+        let petit = Ecran { cadre: cadre(1920.0, 0.0, 3200.0, 720.0), travail: cadre(1920.0, 0.0, 3200.0, 680.0) };
+        monde.ecrans.push(petit);
+        // Trop bas pour passer : le côté du petit écran la renvoie
+        let mut p = promeneur(Mode::Aventure, 1500.0, 1000.0);
+        assert!(lancer(&mut p, &monde, (2500.0, 0.0)).1 <= 1920.0 && p.y == 1032.0);
+        // Assez haut : elle passe, et se pose sur la barre des tâches de l'autre
+        let mut p = promeneur(Mode::Aventure, 1500.0, 500.0);
+        lancer(&mut p, &monde, (1500.0, -900.0));
+        assert!(p.x > 1920.0 && p.y == 680.0, "{}, {}", p.x, p.y);
+        // Et retour vers le grand
+        lancer(&mut p, &monde, (-2500.0, -600.0));
+        assert!(p.x < 1920.0 && p.y == 1032.0, "{}, {}", p.x, p.y);
+    }
+
+    #[test]
+    fn l_elan_est_celui_des_derniers_instants() {
+        let mut trace = Trace::default();
+        assert_eq!(trace.vitesse(), (0.0, 0.0));
+        for i in 0..30 {
+            trace.noter(0.016, f64::from(i) * 32.0, 0.0);
+        }
+        assert!((trace.vitesse().0 - 2000.0).abs() < 1.0);
+        // La souris s'arrête avant de lâcher
+        for _ in 0..6 {
+            trace.noter(0.016, 928.0, 0.0);
+        }
+        assert_eq!(trace.vitesse(), (0.0, 0.0));
     }
 }
