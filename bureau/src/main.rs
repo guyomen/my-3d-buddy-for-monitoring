@@ -52,6 +52,7 @@ fn main() {
             fenetres::silhouette,
             fenetres::reperes,
             fenetres::deplacer,
+            fenetres::lacher,
             fenetres::mesures,
             fenetres::modele,
             fenetres::menu,

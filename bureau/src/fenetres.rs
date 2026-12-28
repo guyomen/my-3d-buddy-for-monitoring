@@ -5,7 +5,6 @@ use crate::promenade::{Farce, Gabarit, Geste, Mode, Moment, Monde, Promeneur, Tr
 use crate::{annonces, capteurs, maj, minuteur, modeles, reglages};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use std::{fs, os::windows::ffi::OsStrExt, path::PathBuf, sync::Mutex};
 use tauri::ipc::Response;
@@ -155,8 +154,8 @@ pub struct Bureau {
     reglages: Reglages,
     masque: Mutex<Masque>,
     reperes: Mutex<Reperes>,
-    /// On le tient à la souris.
-    porte: AtomicBool,
+    /// On la tient à la souris : où, à partir du coin de sa fenêtre.
+    tenue: Mutex<Option<(i32, i32)>>,
     menu: Menu<Wry>,
     demarrage: CheckMenuItem<Wry>,
     choix: Mutex<Choix>,
@@ -223,8 +222,17 @@ pub fn reperes(reperes: Reperes, bureau: State<'_, Bureau>) {
 
 #[tauri::command]
 pub fn deplacer(window: WebviewWindow, bureau: State<'_, Bureau>) -> tauri::Result<()> {
-    bureau.porte.store(true, Relaxed);
-    window.start_dragging()
+    // C'est `suivre` qui la déplace. Pas start_dragging() : lâchée trop vite, la fenêtre se croit encore en déplacement, et
+    // refuse tous les suivants (tao 0.38)
+    let (souris, coin) = (window.cursor_position()?.cast::<i32>(), window.outer_position()?);
+    *bureau.tenue.lock().unwrap_or_else(|e| e.into_inner()) = Some((souris.x - coin.x, souris.y - coin.y));
+    Ok(())
+}
+
+/// La page le sait mieux que nous : l'état du bouton est caché quand un programme administrateur est devant.
+#[tauri::command]
+pub fn lacher(bureau: State<'_, Bureau>) {
+    *bureau.tenue.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
 // async : sous Windows, créer une fenêtre depuis une commande synchrone bloque l'application
@@ -461,7 +469,7 @@ pub fn installer(app: &mut App, dossier: PathBuf, erreur: Option<String>) -> tau
         reglages: Reglages { erreur },
         masque: Mutex::default(),
         reperes: Mutex::default(),
-        porte: AtomicBool::new(false),
+        tenue: Mutex::new(None),
         menu,
         demarrage,
         personnages,
@@ -548,7 +556,12 @@ fn suivre(f: WebviewWindow, fichier: PathBuf, mut ecrite: (i32, i32)) -> tauri::
             if !lu || echelle <= 0.0 {
                 continue;
             }
-            promenade.avancer(&f, dt, cadre, echelle, appuye, dessus && regard < 3.0, souris);
+            let tenue = *f.state::<Bureau>().tenue.lock().unwrap_or_else(|e| e.into_inner());
+            let appuye = appuye || tenue.is_some();
+            promenade.avancer(&f, dt, cadre, echelle, tenue.is_some(), appuye, dessus && regard < 3.0, souris);
+            if let Some((dx, dy)) = tenue {
+                ecran::placer(fenetre, souris.x - dx, souris.y - dy);
+            }
             // Bouton enfoncé : un déplacement est en cours (d'elle, ou de quelque chose qui passe au-dessus)
             if appuye {
                 vue = None;
@@ -621,6 +634,7 @@ impl Promenade {
         dt: f64,
         cadre: RECT,
         echelle: f64,
+        tenue: bool,
         appuye: bool,
         retenu: bool,
         souris: POINT,
@@ -639,7 +653,7 @@ impl Promenade {
         if g.taille < 1.0 {
             // Un dessin, ou un modèle 3D qui se prépare : pas de promenade
             self.promeneur.changer_mode(Mode::Simple);
-            bureau.porte.store(false, Relaxed);
+            self.porte = tenue;
             annonces::est_prete(true);
             return;
         }
@@ -662,14 +676,11 @@ impl Promenade {
             }
         }
         // On la prend à la souris, puis on la lâche
-        if bureau.porte.load(Relaxed) {
-            if !self.porte {
-                self.porte = true;
+        if tenue != self.porte {
+            self.porte = tenue;
+            if tenue {
                 p.saisir();
-            }
-            if !appuye {
-                self.porte = false;
-                bureau.porte.store(false, Relaxed);
+            } else {
                 p.lancer(&self.monde, &g, self.trace.vitesse(), echelle);
             }
         }

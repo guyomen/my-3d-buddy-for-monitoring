@@ -139,16 +139,18 @@ listen("annonce", (e) => {
 listen("plafond", (e) => { plafond = e.payload; afficherBulle(); });
 listen("survol", (e) => { survol = e.payload; afficherBulle(); });
 addEventListener("contextmenu", (e) => { e.preventDefault(); invoke("menu"); });
-let appui = null;
+let appui = null, tenue = false;
+function lacher() { if (tenue) invoke("lacher"); tenue = false; }
 addEventListener("pointerdown", (e) => { if (e.button === 0 && e.target.localName === "canvas") appui = [e.screenX, e.screenY]; });
 addEventListener("pointermove", (e) => {
+  if (!e.buttons) lacher();                    // relâchée sans qu'on nous l'ait dit
   // screenX : une fenêtre qui avance sous une souris immobile ne la caresse pas
   if (!e.buttons && e.target.localName === "canvas" && etat && etat.etat !== "alerte" && caresse(e.screenX, e.screenY, performance.now())) {
     caresser(e.clientX, e.clientY);
   }
-  if (appui && Math.hypot(e.screenX - appui[0], e.screenY - appui[1]) > SEUIL_GLISSER) { appui = null; personnage.porter(); invoke("deplacer"); }
+  if (appui && Math.hypot(e.screenX - appui[0], e.screenY - appui[1]) > SEUIL_GLISSER) { appui = null; tenue = true; personnage.porter(); invoke("deplacer"); }
 });
-addEventListener("pointerup", () => { if (appui) invoke("mesures"); appui = null; });
+addEventListener("pointerup", () => { lacher(); if (appui) invoke("mesures"); appui = null; });
 
 await rafraichir();
 envoyerSilhouette();
