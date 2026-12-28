@@ -30,9 +30,41 @@ place, même après une désinstallation.
 - **Glisser** : la déplacer. Elle retient sa place.
 - **Survoler** : sa bulle, avec les températures du moment. Sinon, elle ne parle que quand quelque chose change.
 - **Cliquer** : les jauges et les courbes.
-- **Clic droit**, ou l'icône près de l'horloge : la cacher, la lancer avec Windows, les réglages, quitter…
+- **Caresser**, par quelques allers-retours de la souris sans cliquer : elle adore ça. Pendant sa sieste, ça la réveille.
+- **Clic droit**, ou l'icône près de l'horloge : un minuteur, la cacher, la lancer avec Windows, les réglages, quitter…
 
 Les clics à côté d'elle vont à la fenêtre du dessous.
+
+## Ce qu'elle annonce
+
+- **Un minuteur** : clic droit, *Minuteur*. Elle sonne même pendant un jeu en plein écran. La quitter oublie les minuteurs.
+- **Le bilan d'une partie** : après au moins 10 minutes de jeu en plein écran, la durée et les températures les plus hautes.
+- **Une nouvelle version** : elle le demande à GitHub une fois par jour, sans rien envoyer sur vous ni sur votre PC, et n'installe
+  rien toute seule.
+- **Une pause**, après le temps d'activité de votre choix. Éteint au départ.
+
+Tout se règle, ou se coupe, dans *Réglages…*, *Annonces*.
+
+### Depuis un autre programme
+
+La vigie ouverte peut dire ce que vous voulez, ou lancer un minuteur. Si elle est fermée, il ne se passe rien.
+
+```powershell
+& "$env:LOCALAPPDATA\Vigie\vigie.exe" --dire "La compilation est finie"
+& "$env:LOCALAPPDATA\Vigie\vigie.exe" --minuteur 20 "les pâtes"
+```
+
+Par exemple, pour savoir quand [Claude Code](https://code.claude.com/docs) a fini, dans `%USERPROFILE%\.claude\settings.json` :
+
+```json
+{
+  "hooks": {
+    "Stop": [
+      { "hooks": [{ "type": "command", "command": "\"$LOCALAPPDATA/Vigie/vigie.exe\" --dire \"Claude a fini\"" }] }
+    ]
+  }
+}
+```
 
 ## LibreHardwareMonitor
 
@@ -92,6 +124,8 @@ Clic droit, *Modèle 3D*. Les dessins, eux, restent où on les met.
 - **Aventure** : il se promène, saute d'une fenêtre à l'autre, les escalade, et s'assoit quand l'envie lui prend.
 - **Chipie** : l'aventure, plus une bêtise de temps en temps. Il réduit la fenêtre où il se tient, la secoue ou surfe dessus.
 
+En *Suis-moi*, *Aventure* et *Chipie*, vous pouvez le lancer : lâchez-le en plein mouvement.
+
 En *Aventure* et en *Chipie*, il ne bouge plus si la souris est sur lui ou si le PC a un problème. Dans tous les modes, il s'arrête
 quand une application est en plein écran. Il ne monte pas sur une fenêtre agrandie : il n'y a pas de place au-dessus.
 
@@ -114,8 +148,8 @@ Quand la mémoire se remplit, la bulle nomme les deux programmes qui en prennent
 liste (*Qui utilise la mémoire*). Ce qu'un projet lance est compté avec lui : `llama-server` apparaît sous le nom du projet
 qui l'a démarré. La mémoire virtuelle ne déclenche une alerte que si Windows ne peut plus agrandir son fichier d'échange.
 
-Un seuil doit être dépassé 6 secondes de suite : les pointes sont ignorées. Les réglages sont dans
-`%APPDATA%\Vigie\config.toml` (menu *Réglages…*) ; relancez la vigie après une modification.
+Un seuil doit être dépassé 6 secondes de suite : les pointes sont ignorées. Les seuils se changent dans *Réglages…*, et servent
+aussitôt. Le reste est dans `%APPDATA%\Vigie\config.toml`, que cette fenêtre peut ouvrir.
 
 ## Une LED qui suit la température (facultatif, pour bricoleurs)
 
@@ -133,13 +167,14 @@ La vigie peut colorer une vraie LED, posée à côté du PC. Tout le reste march
   Les deux répondent l'état de la LED :
   `{"mode":"fix","r":0,"g":0,"b":255,"live":true,"timeout":9.8}`, avec `"mode":"stop"` quand elle est éteinte.
 
-Dans les réglages, section `[led]`, mettez `active = true` et l'adresse du montage.
+Clic droit, *Réglages…*, *LED* : allumez-la, donnez l'adresse du montage, et *Tester*.
 
 | LED | Le PC |
 |---|---|
 | bleu, vert, jaune, rouge | de plus en plus chaud (paliers à 50, 60 et 70 °C avec les seuils d'origine) |
 | mauve | attention, trop chaud ; clignotant : alerte |
 | un éclair blanc toutes les 5 secondes | attention, mémoire ou disque presque plein ; blanc clignotant : alerte |
+| cyan clignotant, quelques secondes | elle a [quelque chose à dire](#ce-quelle-annonce) |
 | éteinte | capteurs introuvables, ou vigie fermée |
 
 Une couleur choisie à la main (`live` à `false`) est respectée. Pour rendre la LED à la vigie, éteignez-la.
@@ -163,6 +198,9 @@ L'application est dans `bureau/` : du Rust, et [Tauri](https://v2.tauri.app/) po
   dit (des phrases écrites d'avance, sans IA), `moniteur.rs` répète tout ça toutes les 2 secondes.
 - `led.rs` choisit la couleur de la LED et ne l'envoie que si elle change, ou pour la prolonger : la station l'éteint après
   10 secondes sans nouvelles.
+- `annonces.rs` : la file de ce qu'elle a à dire, et `--dire`. S'en servent `minuteur.rs`, `bilan.rs` (les parties) et `maj.rs`
+  (les nouvelles versions).
+- `reglages.rs` écrit `config.toml` en gardant ses commentaires, puis chacun relit les réglages à son prochain tour.
 - `memoire.rs` regroupe les processus de Windows par programme ou par projet.
 - `fenetres.rs` : la fenêtre flottante, le menu, et la souris. La page envoie la silhouette du personnage ; 25 fois par
   seconde, on regarde si la souris est dessus pour rendre la fenêtre cliquable ou traversable.
@@ -172,6 +210,8 @@ L'application est dans `bureau/` : du Rust, et [Tauri](https://v2.tauri.app/) po
 - Pour ajouter un dessin : un fichier dans `js/personnages/`, une ligne dans `js/personnage.js` et une dans `fenetres.rs`.
 - `js/modele/` affiche les modèles 3D, avec [three.js](https://threejs.org/) et [three-vrm](https://github.com/pixiv/three-vrm).
   Les mouvements sont écrits en code, dans `mouvements.js`, d'après les mesures du modèle. `modeles.rs` contrôle et range les fichiers.
+- Pour essayer l'application à côté de celle qui tourne : `cargo run -- --essai dossier`, dans `bureau/`. Ses réglages vont dans ce
+  dossier. Absent de la version publiée.
 - Pour voir une humeur sans chauffer le PC : `python -m http.server 5070 --bind 127.0.0.1 -d pages` (ou un autre serveur de
   fichiers), puis `http://127.0.0.1:5070/?humeur=alerte` (`repos`, `tranquille`, `occupe`, `attention`, `attention-place`,
   `alerte`, `alerte-place`, `deconnecte`).

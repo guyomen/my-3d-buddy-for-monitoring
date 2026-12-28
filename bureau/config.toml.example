@@ -1,4 +1,4 @@
-# Réglages de la vigie. Relancez-la après une modification.
+# Réglages de la vigie. Après une modification ici : clic droit sur elle, Réglages…, Enregistrer.
 
 [capteurs]
 url = "http://127.0.0.1:8085/data.json"   # serveur web de LibreHardwareMonitor (Options > Remote Web Server)
@@ -33,5 +33,5 @@ adresse = "jdr-station.local"     # ou son adresse IP
 intensite = 100           # %, de 1 à 100
 # Processeur ou carte graphique, le plus proche de son seuil d'attention (80 °C) : bleu à plus de 30 °C du seuil, puis
 # vert, jaune à moins de 20 °C, rouge à moins de 10 °C. Attention : mauve si c'est la chaleur, sinon un éclair blanc.
-# Alerte : mauve ou blanc clignotant. Une couleur choisie dans l'appli de la station est respectée ; « Éteindre » la rend
+# Alerte : mauve ou blanc clignotant. Cyan clignotant : elle a quelque chose à dire. Une couleur choisie dans l'appli de la station est respectée ; « Éteindre » la rend
 # à la vigie. « Éteindre » pendant que la vigie s'en sert : elle ne la rallume que pour un nouveau problème.
