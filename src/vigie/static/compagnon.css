@@ -7,7 +7,7 @@ body { display: flex; flex-direction: column; align-items: center; justify-conte
 canvas { flex: none; height: calc(100vh - 165px); aspect-ratio: 1; image-rendering: pixelated; cursor: grab; }
 canvas.modele { aspect-ratio: 1.4; image-rendering: auto; }       /* de la place pour les cheveux et les bras ; voir dimensions(), dans fenetres.rs */
 /* Un contour net : la bulle doit se lire sur n'importe quel fond d'écran */
-.bulle { position: relative; max-width: calc(100% - 8px); padding: 8px 12px; border: 2px solid var(--bord); border-radius: 12px; background: var(--surface); text-align: center; text-wrap: balance; }
+.bulle { position: relative; z-index: 1; max-width: calc(100% - 8px); padding: 8px 12px; border: 2px solid var(--bord); border-radius: 12px; background: var(--surface); text-align: center; text-wrap: balance; }
 .bulle[hidden] { display: none; }
 .bulle p { margin: 0; }
 .bulle #gourmands { margin-top: 4px; font-size: 13px; overflow-wrap: anywhere; }

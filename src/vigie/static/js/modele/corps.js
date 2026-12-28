@@ -43,10 +43,12 @@ export class Corps {
     this.face = vrm.scene.rotation.y;                         // l'angle où elle regarde la caméra
     this.t = hasard(0, 50);
     this.couches = [];                                        // mouvements en cours ; les précédents s'effacent en fondu
-    this.humeur = null; this.portee = false;
+    this.humeur = null; this.portee = false; this.geste = null; this.sens = 1;
     this.angle = 0; this.marche = 0; this.pietine = new Ressort(0, 2, 1); this.attention = new Ressort(1, 1.2, 1);
     this.ecart = new Ressort(0, 1.5, 1);                      // des pieds, en plus de celui du modèle
     this.appui = new Ressort(0, 0.32, 1); this.appuiCible = 0; this.prochainAppui = 3;
+    this.assise = new Ressort(0, 1.6, 0.9); this.surSiege = false; this.jambes = 0; this.jupe = [];
+    this.cap = new Ressort(0, 1.8, 1); this.conduite = new Ressort(0, 3, 1);
     this.fermeture = new Ressort(0, 0.9, 1);
     this.clin = { debut: -1, prochain: 1.5 };
     this.lacet = new Ressort(0, 1.3, 1); this.tangage = new Ressort(0, 1.3, 1);
@@ -77,6 +79,14 @@ export class Corps {
     for (const j of g.joints) {
       if (cheveux.has(j.bone)) j.colliderGroups = j.colliderGroups.filter((k) => !k.colliders.some((c) => bras.has(c) || bras.has(c.parent)));
     }
+    // Le devant de la jupe : assise, il doit suivre les cuisses au lieu de pendre entre les jambes
+    const hanches = h.getRawBoneNode("hips"), corps = new Set(Object.keys(h.humanBones).map((n) => h.getRawBoneNode(n))), m = this.mesures, p = v3(0, 0, 0);
+    this.jupe = [...g.joints].filter((j) => {
+      let o = j.bone.parent;
+      while (o && !corps.has(o)) o = o.parent;
+      j.bone.getWorldPosition(p);
+      return o === hanches && p.z > m.cuisse.z && m.cuisse.y - p.y < 0.7 * m.J1;
+    }).map((j) => ({ reglage: j.settings, force: j.settings.gravityPower, vers: j.settings.gravityDir.clone() }));
     const ajouts = RESSORTS_AJOUTES[this.visage.nom];
     if (!ajouts) return;
     this.vrm.scene.traverse((o) => {
@@ -87,7 +97,7 @@ export class Corps {
   }
 
   jouer(nom) {
-    const def = ACTIONS[nom], miroir = Math.random() < 0.5;
+    const def = ACTIONS[nom], miroir = !def.conduit && Math.random() < 0.5;
     for (const c of this.couches) c.duree = Math.min(c.duree, c.t);
     // Le bras mène, l'avant-bras puis la main suivent
     const [bras, avant] = def.plier ? [0.85, 1.9] : [1, 0.88];
@@ -101,10 +111,11 @@ export class Corps {
   get action() { return this.couches.at(-1); }
 
   /** Choisit la suite quand un mouvement se termine, ou tout de suite si l'humeur a changé. */
-  enchainer(humeur, reduit) {
-    const c = this.action, change = humeur !== this.humeur;
-    if (this.portee || (!change && c.t < c.duree)) return;
-    const { fond, extra = [], entree = {} } = HUMEURS[humeur];
+  enchainer(humeur, reduit, assise) {
+    const c = this.action, bascule = assise !== this.surSiege, change = humeur !== this.humeur || bascule;
+    if (this.portee || (this.geste && !bascule) || (!change && c.t < c.duree)) return;
+    this.surSiege = assise;
+    const { fond, extra = [], entree = {} } = { ...HUMEURS[humeur], ...(assise && HUMEURS[humeur].assise) };
     const liste = reduit ? fond.slice(0, 1) : !change && fond.includes(c.nom) && Math.random() < 0.6 && extra.length ? extra : fond;
     const autres = liste.filter((nom) => nom !== c?.nom);
     this.jouer((change && !reduit && entree[this.humeur]) || auHasard(autres.length ? autres : liste));
@@ -118,9 +129,20 @@ export class Corps {
     if (actif) this.jouer("portee"); else this.action.duree = this.action.t;
   }
 
-  /** etat : { humeur, energie, ecart (des pieds, en hauteurs de personnage), reduit (mouvements réduits), regard: { x, y } (angles) }. */
+  /** Ce que la promenade lui fait faire : un mouvement conduit, ou null ; sens : -1 vers la gauche de l'écran, 1 vers la droite. */
+  conduire(geste, sens) {
+    this.sens = sens || this.sens;
+    if (geste === this.geste) return;
+    const enLAir = this.geste === "saut" || this.geste === "chute";
+    this.geste = geste;
+    if (geste) { this.portee = false; this.jouer(geste); }
+    else if (enLAir && !this.surSiege) this.jouer("recoit");
+    else this.action.duree = this.action.t;
+  }
+
+  /** etat : { humeur, energie, ecart (des pieds, en hauteurs de personnage), reduit (mouvements réduits), assise, regard: { x, y } (angles) }. */
   avancer(dt, etat) {
-    this.enchainer(etat.humeur, etat.reduit);
+    this.enchainer(etat.humeur, etat.reduit, Boolean(etat.assise));
     this.t += dt;
     const { mesures: m, t } = this, calme = etat.reduit ? 0.3 : 1, s = immobile();
 
@@ -150,12 +172,22 @@ export class Corps {
     this.couches = this.couches.filter((c) => c === this.action || c.pirouette || Math.max(...[c.k, c.kb, c.ka, c.km].map(Math.abs)) > 0.004);
     this.recul = recul;
     if (etat.reduit) s.saut = 0;
+    // Assise, le bassin ne bouge plus : seuls le haut du corps et les jambes qui pendent vivent encore
+    s.assise = this.assise.pas(this.surSiege && !this.portee ? 1 : 0, dt);
+    const debout = clamp(1 - s.assise, 0, 1);
+    for (const n of ["saut", "pli", "appui", "tour"]) s[n] *= debout;
+    // Assise, de trois quarts ; conduite, tournée vers là où elle va
+    const { def: { cap = 0, conduit } } = this.action, mene = this.conduite.pas(conduit ? 1 : 0, dt);
+    s.appui *= 1 - mene;
+    s.lacet = s.lacet * (0.35 + 0.65 * debout) * (1 - mene) + this.cap.pas(this.portee ? 0 : (cap || 0.55 * s.assise) * this.sens, dt);
+    this.jambes += dt * 2.4 * (HUMEURS[this.humeur].jambes ?? 1) ** 0.5 * rythme;
+    s.balance = (HUMEURS[this.humeur].jambes ?? 1) * calme * (1 - debout);
 
     // En tournant sur elle-même, elle piétine : ses pieds ne glissent pas
     const angle = s.lacet + s.tour, ecart = Math.abs(tourne(angle - this.angle));
     this.angle = angle;
     this.marche += ecart * 4;
-    pas(s, this.marche, 0.022 * this.pietine.pas(clamp(ecart / dt / 0.7, 0, 1), dt));
+    pas(s, this.marche, 0.022 * this.pietine.pas(clamp(ecart / dt / 0.7, 0, 1), dt) * debout * (1 - mene));
     this.vrm.scene.rotation.y = this.face + angle;
     // La jambe qui ne porte pas se relâche, pied un peu ouvert
     const libre = s.pieds[s.appui > 0 ? 1 : 0], relache = Math.min(1, Math.abs(s.appui));
@@ -165,6 +197,10 @@ export class Corps {
     for (const p of s.pieds) p.x += pieds;
 
     // La tête reste tournée vers le point regardé, les yeux font le reste ; sauf quand le mouvement la fait regarder ailleurs
+    for (const { reglage, force, vers: repos } of this.jupe) {
+      reglage.gravityPower = force + 3 * reglage.stiffness * s.assise;
+      reglage.gravityDir.copy(repos).lerp(v3(Math.sin(angle), -0.3, Math.cos(angle)), clamp(s.assise, 0, 1));
+    }
     const { def } = this.action, a = this.attention.pas(def.libre ? 0 : 1, dt), vers = tourne(etat.regard.x - angle) * Math.max(0, Math.cos(angle));
     this.direction = angle + s.tete.y + s.buste.y;
     s.tete.x -= a * this.tangage.pas(clamp(etat.regard.y, -0.6, 0.5) * 0.5, dt);
@@ -212,7 +248,11 @@ export class Corps {
     const dx = s.appui * m.sommet * 0.016, longueur = (m.J1 + m.J2) * 0.9995;
     const chevilles = COTES.map(([, , i]) => {
       const c = i ? -1 : 1, p = s.pieds[i];
-      return v3(c * (m.cheville.x + p.x * m.sommet), m.cheville.y + s.saut + p.haut * m.sommet, m.cheville.z + p.z * m.sommet);
+      const debout = v3(c * (m.cheville.x + p.x * m.sommet), m.cheville.y + s.saut + p.haut * m.sommet, m.cheville.z + p.z * m.sommet);
+      // Assise : cuisse vers l'avant, tibia qui pend et se balance
+      const a = 0.12 + 0.2 * s.balance * Math.sin(this.jambes + i * Math.PI);
+      const pend = v3(c * (m.cuisse.x * 0.7 + p.x * m.sommet), m.cuisse.y - 0.08 * m.J1 - m.J2 * Math.cos(a), m.cuisse.z + 0.99 * m.J1 + m.J2 * Math.sin(a));
+      return debout.lerp(pend, s.assise);
     });
     // Pieds écartés, le bassin descend : les jambes ne s'étirent pas
     const atteinte = (p, i) => p.y + Math.sqrt(Math.max(0, longueur ** 2 - (p.x - (i ? -1 : 1) * m.cuisse.x - dx) ** 2 - (p.z - m.cuisse.z) ** 2)) - m.cuisse.y;
@@ -231,7 +271,7 @@ export class Corps {
       const cuisse = new Q4().setFromUnitVectors(BAS, d1), tibia = new Q4().setFromUnitVectors(BAS, d2);
       q[`${cote}UpperLeg`].copy(_q2).multiply(cuisse);
       q[`${cote}LowerLeg`].copy(cuisse).invert().multiply(tibia);
-      q[`${cote}Foot`].copy(tibia).invert().multiply(_q.setFromEuler(_e.set(clamp(s.saut / m.sommet * 6 + p.haut * 9, 0, 0.7), c * p.lacet, 0, "YXZ")));
+      q[`${cote}Foot`].copy(tibia).invert().multiply(_q.setFromEuler(_e.set(clamp(s.saut / m.sommet * 6 + p.haut * 9 + 0.35 * s.assise, 0, 0.7), c * p.lacet, 0, "YXZ")));
     }
   }
 

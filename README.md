@@ -76,6 +76,22 @@ Aucun modèle n'est fourni ici. Où en trouver :
   pouvez le renommer, ou l'effacer pour retirer le personnage.
 - Si le modèle a besoin d'images sur Internet, la vigie demande avant de les télécharger, une seule fois.
 
+### Les modes
+
+Clic droit, *Mode (modèles 3D)*. Les dessins, eux, restent où on les met.
+
+- **Simple** : il reste où on le met.
+- **Sur fenêtre** : posez-le sur le bord d'une fenêtre, ou sur la barre des tâches. Il s'y assoit, et la suit quand elle bouge.
+- **Aventure** : il se promène, saute d'une fenêtre à l'autre, les escalade, et s'assoit quand l'envie lui prend.
+- **Chipie** : l'aventure, plus une bêtise de temps en temps. Il réduit la fenêtre où il se tient, la secoue ou surfe dessus.
+
+En promenade, il ne bouge plus si la souris est sur lui, si le PC a un problème, ou si une application est en plein écran. Il ne
+monte pas sur une fenêtre agrandie : il n'y a pas de place au-dessus.
+
+Une chipie ne ferme jamais rien : un clic suffit pour tout remettre. Elle attend que personne ne touche au clavier ni à la souris,
+et ne recommence pas avant 2 minutes. Pour amuser quelqu'un avec, installez-la avec son accord : la vigie voit les programmes
+ouverts, et LibreHardwareMonitor ajoute un pilote au PC.
+
 ## Les humeurs
 
 | Humeur | Quand (réglable) |
@@ -143,6 +159,8 @@ La version de bureau est dans `bureau/` : du Rust, et [Tauri](https://v2.tauri.a
 - `memoire.rs` regroupe les processus de Windows par programme ou par projet.
 - `fenetres.rs` : la fenêtre flottante, le menu, et la souris. La page envoie la silhouette du personnage ; 25 fois par
   seconde, on regarde si la souris est dessus pour rendre la fenêtre cliquable ou traversable.
+- `promenade.rs` décide où va un modèle 3D, sans rien savoir de Windows : ses tests le font marcher des heures sur de faux
+  bureaux. `ecran.rs` lit les vraies fenêtres, et fait les bêtises.
 - Les pages sont dans `src/vigie/static/`, partagées avec la version web. `js/personnage.js` anime le personnage
   choisi ; le reste ne lui parle que par `changer({ personnage, humeur, chaleur, … })`.
 - Pour ajouter un dessin : un fichier dans `js/personnages/`, une ligne dans `js/personnage.js` et une dans `fenetres.rs`.

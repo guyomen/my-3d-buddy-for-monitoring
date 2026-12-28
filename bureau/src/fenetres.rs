@@ -1,9 +1,13 @@
 //! Le personnage flottant, la fenêtre des mesures, l'icône près de l'horloge.
+use crate::ecran;
 use crate::moniteur::{Historique, Instantane, Vue};
+use crate::promenade::{Farce, Gabarit, Geste, Mode, Moment, Monde, Promeneur};
 use crate::{capteurs, modeles};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::{fs, os::windows::ffi::OsStrExt, path::PathBuf, sync::Mutex, time::Duration};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::{fs, os::windows::ffi::OsStrExt, path::PathBuf, sync::Mutex};
 use tauri::ipc::Response;
 use tauri::menu::{CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -39,6 +43,13 @@ const PIEDS: [(&str, &str, i32); 5] = [
     ("pieds-ecartes-2", "Écartés", 4),
     ("pieds-ecartes-3", "Très écartés", 7),
 ];
+/// Clé, nom dans le menu, et ce que fait un modèle 3D. Les dessins restent où on les met.
+const MODES: [(&str, &str, Mode); 4] = [
+    ("mode-simple", "Simple : reste où on le met", Mode::Simple),
+    ("mode-fenetre", "Sur fenêtre : s'assoit où on le pose", Mode::Fenetre),
+    ("mode-aventure", "Aventure : saute et grimpe partout", Mode::Aventure),
+    ("mode-chipie", "Chipie : l'aventure, et des bêtises", Mode::Chipie),
+];
 const LARGEUR_3D: f64 = 1.4; // pour une hauteur de 1 ; la même que dans compagnon.css
 const LARGEUR_MIN: f64 = 270.0; // la bulle doit rester lisible avec un petit personnage
 const HAUTEUR_BULLE: f64 = 165.0; // la même que dans compagnon.css
@@ -61,6 +72,15 @@ impl Masque {
     }
 }
 
+/// Le modèle 3D dans sa fenêtre, en pixels CSS depuis le haut : par où la promenade le pose.
+#[derive(Clone, Copy, Default, Deserialize)]
+pub struct Reperes {
+    pieds: f64,
+    siege: f64,
+    prise: f64,
+    tete: f64,
+}
+
 #[derive(Clone, Serialize)]
 pub struct Reglages {
     erreur: Option<String>,
@@ -74,11 +94,12 @@ struct Choix {
     taille: u32,
     /// L'écart des pieds de chaque modèle 3D, s'il n'est pas normal.
     pieds: BTreeMap<String, i32>,
+    mode: String,
 }
 
 impl Default for Choix {
     fn default() -> Self {
-        Choix { personnage: "gabie".into(), taille: 3, pieds: BTreeMap::new() }
+        Choix { personnage: "gabie".into(), taille: 3, pieds: BTreeMap::new(), mode: MODES[0].0.into() }
     }
 }
 
@@ -91,7 +112,11 @@ impl Choix {
         self.pieds.get(&self.personnage).copied().unwrap_or(0)
     }
 
-    /// `false` si ce n'est ni un personnage, ni une taille, ni un écart des pieds.
+    fn mode(&self) -> Mode {
+        MODES.iter().find(|(cle, ..)| self.en_3d() && *cle == self.mode).map_or(Mode::Simple, |m| m.2)
+    }
+
+    /// `false` si ce n'est ni un personnage, ni une taille, ni un écart des pieds, ni un mode.
     fn appliquer(&mut self, id: &str) -> bool {
         if id.starts_with(MODELE) || PERSONNAGES.iter().any(|(cle, _)| *cle == id) {
             self.personnage = id.into();
@@ -99,6 +124,8 @@ impl Choix {
             self.taille = *taille;
         } else if let Some((.., ecart)) = PIEDS.iter().find(|(cle, ..)| *cle == id) {
             self.pieds.insert(self.personnage.clone(), *ecart);
+        } else if MODES.iter().any(|(cle, ..)| *cle == id) {
+            self.mode = id.into();
         } else {
             return false;
         }
@@ -107,6 +134,7 @@ impl Choix {
 
     fn coche(&self, id: &str) -> bool {
         self.personnage == id
+            || self.mode == id
             || TAILLES.iter().any(|(cle, _, taille)| *cle == id && *taille == self.taille)
             || PIEDS.iter().any(|(cle, _, ecart)| *cle == id && *ecart == self.pieds())
     }
@@ -116,12 +144,16 @@ pub struct Bureau {
     dossier: PathBuf,
     reglages: Reglages,
     masque: Mutex<Masque>,
+    reperes: Mutex<Reperes>,
+    /// On le tient à la souris.
+    porte: AtomicBool,
     menu: Menu<Wry>,
     demarrage: CheckMenuItem<Wry>,
     choix: Mutex<Choix>,
     personnages: Submenu<Wry>,
     pieds: Submenu<Wry>,
-    /// Les lignes des sous-menus Taille et Écart des pieds.
+    modes: Submenu<Wry>,
+    /// Les lignes des sous-menus Taille, Écart des pieds et Mode.
     lignes: Vec<CheckMenuItem<Wry>>,
 }
 
@@ -169,7 +201,13 @@ pub fn silhouette(masque: Masque, bureau: State<'_, Bureau>) {
 }
 
 #[tauri::command]
-pub fn deplacer(window: WebviewWindow) -> tauri::Result<()> {
+pub fn reperes(reperes: Reperes, bureau: State<'_, Bureau>) {
+    *bureau.reperes.lock().unwrap_or_else(|e| e.into_inner()) = reperes;
+}
+
+#[tauri::command]
+pub fn deplacer(window: WebviewWindow, bureau: State<'_, Bureau>) -> tauri::Result<()> {
+    bureau.porte.store(true, Relaxed);
     window.start_dragging()
 }
 
@@ -315,6 +353,7 @@ fn choisir(app: &AppHandle, id: &str) {
         let _ = ligne.set_checked(choix.coche(ligne.id().as_ref()));
     }
     let _ = bureau.pieds.set_enabled(choix.en_3d());
+    let _ = bureau.modes.set_enabled(choix.en_3d());
     for ligne in &bureau.lignes {
         let _ = ligne.set_checked(choix.coche(ligne.id().as_ref()));
     }
@@ -360,11 +399,13 @@ pub fn installer(app: &mut App, dossier: PathBuf, erreur: Option<String>) -> tau
     let coche = |id: &str, nom: &str| CheckMenuItem::with_id(app, id, nom, true, choix.coche(id), None::<&str>);
     let tailles = TAILLES.iter().map(|(cle, nom, _)| coche(cle, nom)).collect::<Result<Vec<_>, _>>()?;
     let ecarts = PIEDS.iter().map(|(cle, nom, _)| coche(cle, nom)).collect::<Result<Vec<_>, _>>()?;
+    let modes = MODES.iter().map(|(cle, nom, _)| coche(cle, nom)).collect::<Result<Vec<_>, _>>()?;
     let sous_menu = |titre: &str, actif: bool, lignes: &[CheckMenuItem<Wry>]| {
         let lignes: Vec<_> = lignes.iter().map(|ligne| ligne as &dyn IsMenuItem<Wry>).collect();
         Submenu::with_items(app, titre, actif, &lignes)
     };
     let pieds = sous_menu("Écart des pieds", choix.en_3d(), &ecarts)?;
+    let mode = sous_menu("Mode (modèles 3D)", choix.en_3d(), &modes)?;
     let menu = Menu::with_items(
         app,
         &[
@@ -373,6 +414,7 @@ pub fn installer(app: &mut App, dossier: PathBuf, erreur: Option<String>) -> tau
             &personnages,
             &sous_menu("Taille", true, &tailles)?,
             &pieds,
+            &mode,
             &demarrage,
             &ligne("capteurs", "Relancer LibreHardwareMonitor")?,
             &ligne("reglages", "Réglages…")?,
@@ -395,11 +437,14 @@ pub fn installer(app: &mut App, dossier: PathBuf, erreur: Option<String>) -> tau
         dossier: dossier.clone(),
         reglages: Reglages { erreur },
         masque: Mutex::default(),
+        reperes: Mutex::default(),
+        porte: AtomicBool::new(false),
         menu,
         demarrage,
         personnages,
         pieds,
-        lignes: [tailles, ecarts].concat(),
+        modes: mode,
+        lignes: [tailles, ecarts, modes].concat(),
         choix: Mutex::new(choix.clone()),
     });
     remplir_personnages(app.handle(), &app.state::<Bureau>())?;
@@ -421,7 +466,7 @@ pub fn installer(app: &mut App, dossier: PathBuf, erreur: Option<String>) -> tau
     let position = placer(&f, &dossier)?;
     f.set_ignore_cursor_events(true)?;
     f.show()?;
-    suivre_souris(f, dossier.join("position.json"), position)
+    suivre(f, dossier.join("position.json"), position)
 }
 
 // ---------------------------------------------------------------- position et souris
@@ -450,15 +495,21 @@ fn placer(f: &WebviewWindow, dossier: &std::path::Path) -> tauri::Result<(i32, i
     Ok(position)
 }
 
+/// Suit la souris, et promène le personnage selon son mode.
+///
 /// Windows ne sait pas laisser passer les clics au pixel près dans une page web : on regarde où est la souris, et la
 /// fenêtre entière devient cliquable ou traversable selon qu'elle est sur le personnage ou à côté.
-fn suivre_souris(f: WebviewWindow, fichier: PathBuf, mut ecrite: (i32, i32)) -> tauri::Result<()> {
+fn suivre(f: WebviewWindow, fichier: PathBuf, mut ecrite: (i32, i32)) -> tauri::Result<()> {
     let fenetre = f.hwnd()?.0 as isize;
     std::thread::spawn(move || {
-        let (mut dessus, mut precedente, mut stable) = (false, ecrite, 0);
-        let (mut vue, mut tours) = (None, 0u8);
+        let (mut dessus, mut precedente, mut stable) = (false, ecrite, 0.0);
+        let (mut vue, mut regard) = (None, 0.0);
+        let mut promenade = Promenade::new(fenetre);
+        let mut avant = Instant::now();
         loop {
-            std::thread::sleep(Duration::from_millis(40));
+            std::thread::sleep(Duration::from_millis(if promenade.promeneur.bouge() { 16 } else { 40 }));
+            let dt = avant.elapsed().as_secs_f64().min(0.1);
+            avant = Instant::now();
             let hwnd = fenetre as _;
             let (mut souris, mut cadre) = (POINT { x: 0, y: 0 }, RECT { left: 0, top: 0, right: 0, bottom: 0 });
             // SAFETY : simples lectures ; une fenêtre fermée fait échouer l'appel, sans autre effet
@@ -469,8 +520,12 @@ fn suivre_souris(f: WebviewWindow, fichier: PathBuf, mut ecrite: (i32, i32)) -> 
                 let appuye = GetAsyncKeyState(VK_LBUTTON as i32) < 0 || GetAsyncKeyState(VK_RBUTTON as i32) < 0;
                 (lu, appuye, GetDpiForWindow(hwnd) as f64 / 96.0)
             };
+            if !lu || echelle <= 0.0 {
+                continue;
+            }
+            promenade.avancer(&f, dt, cadre, echelle, appuye, dessus && regard < 3.0);
             // Bouton enfoncé : un déplacement est en cours (d'elle, ou de quelque chose qui passe au-dessus)
-            if !lu || appuye || echelle <= 0.0 {
+            if appuye {
                 vue = None;
                 continue;
             }
@@ -481,9 +536,9 @@ fn suivre_souris(f: WebviewWindow, fichier: PathBuf, mut ecrite: (i32, i32)) -> 
                 let _ = f.emit_to(PERSONNAGE, "survol", touche);
             }
             // Un modèle 3D suit la souris des yeux : 8 fois par seconde suffisent
-            tours = (tours + 1) % 3;
-            if tours == 0 && vue != Some((souris.x, souris.y)) {
-                vue = Some((souris.x, souris.y));
+            regard += dt;
+            if regard > 0.12 && vue != Some((souris.x, souris.y)) {
+                (vue, regard) = (Some((souris.x, souris.y)), 0.0);
                 let bureau = f.state::<Bureau>();
                 let en_3d = bureau.choix.lock().unwrap_or_else(|e| e.into_inner()).en_3d();
                 if en_3d {
@@ -491,10 +546,11 @@ fn suivre_souris(f: WebviewWindow, fichier: PathBuf, mut ecrite: (i32, i32)) -> 
                 }
             }
             let position = (cadre.left, cadre.top);
-            stable = if position == precedente { stable + 1 } else { 0 };
+            stable = if position == precedente { stable + dt } else { 0.0 };
             precedente = position;
-            if stable == 25
+            if stable > 1.0
                 && position != ecrite
+                && !promenade.promeneur.actif() // sinon, le disque écrirait à chaque pas
                 && fs::write(&fichier, format!("[{},{}]", position.0, position.1)).is_ok()
             {
                 ecrite = position;
@@ -502,6 +558,122 @@ fn suivre_souris(f: WebviewWindow, fichier: PathBuf, mut ecrite: (i32, i32)) -> 
         }
     });
     Ok(())
+}
+
+/// Le lien entre la promenade, la vraie fenêtre et la page.
+struct Promenade {
+    fenetre: isize,
+    promeneur: Promeneur,
+    monde: Monde,
+    age_monde: f64,
+    porte: bool,
+    geste: Option<Geste>,
+    excuse: Option<&'static str>,
+    plafond: i32,
+}
+
+impl Promenade {
+    fn new(fenetre: isize) -> Self {
+        let graine = SystemTime::now().duration_since(UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64);
+        Promenade {
+            fenetre,
+            promeneur: Promeneur::new(graine),
+            monde: Monde::default(),
+            age_monde: f64::INFINITY,
+            porte: false,
+            geste: None,
+            excuse: None,
+            plafond: 0,
+        }
+    }
+
+    fn avancer(&mut self, f: &WebviewWindow, dt: f64, cadre: RECT, echelle: f64, appuye: bool, retenu: bool) {
+        let bureau = f.state::<Bureau>();
+        let mode = bureau.choix.lock().unwrap_or_else(|e| e.into_inner()).mode();
+        let r = *bureau.reperes.lock().unwrap_or_else(|e| e.into_inner());
+        let g = Gabarit {
+            pieds: r.pieds * echelle,
+            siege: r.siege * echelle,
+            prise: r.prise * echelle,
+            taille: (r.pieds - r.tete) * echelle,
+        };
+        if g.taille < 1.0 {
+            // Un dessin, ou un modèle 3D qui se prépare : pas de promenade
+            self.promeneur.changer_mode(Mode::Simple);
+            bureau.porte.store(false, Relaxed);
+            return;
+        }
+        let p = &mut self.promeneur;
+        let milieu = f64::from(cadre.left + cadre.right) / 2.0;
+        if !p.actif() {
+            p.placer(milieu, f64::from(cadre.top), &g);
+        }
+        p.changer_mode(mode);
+        if mode != Mode::Simple {
+            self.age_monde += dt;
+            if self.age_monde > 0.15 {
+                (self.monde, self.age_monde) = (ecran::lire(self.fenetre), 0.0);
+                // La barre des tâches est « toujours devant », elle aussi : un clic dessus lui cacherait les jambes
+                if p.actif() && p.au_sol() && !self.monde.plein_ecran {
+                    ecran::devant(self.fenetre);
+                }
+            } else {
+                ecran::rafraichir(&mut self.monde);
+            }
+        }
+        // On la prend à la souris, puis on la lâche
+        if bureau.porte.load(Relaxed) {
+            if !self.porte {
+                self.porte = true;
+                p.saisir();
+            }
+            if !appuye {
+                self.porte = false;
+                bureau.porte.store(false, Relaxed);
+                p.lacher(&self.monde, &g);
+            }
+        }
+        if !self.monde.plein_ecran {
+            let instantane = f.state::<Vue>().instantane();
+            let moment = Moment {
+                grave: matches!(instantane.etat.etat, "attention" | "alerte" | "deconnecte"),
+                sieste: instantane.etat.etat == "repos",
+                retenu,
+                personne: !appuye && ecran::inactivite() > 4.0,
+            };
+            match p.pas(dt, &self.monde, &g, moment) {
+                Some(Farce::Reduire(id)) => ecran::reduire(id),
+                Some(Farce::Glisser(id, x)) => ecran::glisser(id, x),
+                None => {}
+            }
+        }
+        if p.actif() {
+            let x = (p.x - f64::from(cadre.right - cadre.left) / 2.0).round() as i32;
+            let y = p.haut(&g).round() as i32;
+            if (x, y) != (cadre.left, cadre.top) {
+                ecran::placer(self.fenetre, x, y);
+            }
+        }
+        // La page ne reçoit que ce qui change
+        let geste = p.geste();
+        if self.geste != Some(geste) && f.emit_to(PERSONNAGE, "geste", geste).is_ok() {
+            self.geste = Some(geste);
+        }
+        let excuse = p.excuse();
+        if excuse != self.excuse {
+            self.excuse = excuse;
+            if let Some(excuse) = excuse {
+                let _ = f.emit_to(PERSONNAGE, "excuse", excuse);
+            }
+        }
+        // Tout en haut de l'écran, la bulle descend pour rester lisible
+        let haut = self.monde.ecrans.iter().map(|e| e.cadre).find(|c| c.gauche <= milieu && milieu < c.droite);
+        let cache = haut.map_or(0.0, |c| (c.haut - f64::from(cadre.top)).max(0.0) / echelle);
+        let plafond = if p.actif() { cache.round() as i32 } else { 0 };
+        if plafond != self.plafond && f.emit_to(PERSONNAGE, "plafond", plafond).is_ok() {
+            self.plafond = plafond;
+        }
+    }
 }
 
 #[cfg(test)]
@@ -534,6 +706,12 @@ mod tests {
         assert_eq!(coches(&choix), ["grande", "pieds-ecartes"]);
         assert!(choix.appliquer("modele:B"));
         assert_eq!((choix.pieds(), choix.pieds.get("modele:A")), (0, Some(&2)));
+        // Les modes ne servent qu'aux modèles 3D
+        assert_eq!(choix.mode(), Mode::Simple);
+        assert!(choix.appliquer("mode-aventure") && choix.coche("mode-aventure") && !choix.coche("mode-simple"));
+        assert_eq!(choix.mode(), Mode::Aventure);
+        assert!(choix.appliquer("gabie"));
+        assert_eq!(choix.mode(), Mode::Simple);
     }
 
     #[test]

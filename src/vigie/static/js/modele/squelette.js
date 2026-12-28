@@ -144,6 +144,7 @@ export function mesurer(vrm) {
   const largeur = new Float32Array(N), avancee = new Float32Array(N).fill(-1);
   const visage = [], cheveuxHaut = [];
   let sommet = 0, manche = 0;
+  const osCuisse = h.getRawBoneNode('leftUpperLeg'), dessous = [];
   const p = new V3(), si = new THREE.Vector4(), sw = new THREE.Vector4();
   vrm.scene.traverse((o) => {
     if (!o.isMesh || !o.geometry.attributes.position) return;
@@ -151,10 +152,12 @@ export function mesurer(vrm) {
     const pas = Math.max(1, Math.floor(g.position.count / 9000));
     for (let i = 0; i < g.position.count; i += pas) {
       o.getVertexPosition(i, p).applyMatrix4(o.matrixWorld);
-      let r = 'corps';
+      let r = 'corps', os = null;
       if (regions) {
         si.fromBufferAttribute(g.skinIndex, i); sw.fromBufferAttribute(g.skinWeight, i);
-        r = regions[sw.x >= sw.y && sw.x >= sw.z && sw.x >= sw.w ? si.x : sw.y >= sw.z && sw.y >= sw.w ? si.y : sw.z >= sw.w ? si.z : si.w];
+        os = sw.x >= sw.y && sw.x >= sw.z && sw.x >= sw.w ? si.x : sw.y >= sw.z && sw.y >= sw.w ? si.y : sw.z >= sw.w ? si.z : si.w;
+        r = regions[os];
+        if (o.skeleton.bones[os] === osCuisse) dessous.push(cuisse.z - p.z);
       }
       if (r === 'corps') {
         const t = tranche(p.y), ax = Math.abs(p.x);
@@ -177,6 +180,10 @@ export function mesurer(vrm) {
   m.avancee = lire(avancee, E.z + 0.05);
   m.manche = Math.min(manche, m.B * 0.22);
   m.sommet = sommet || tete.y * 1.3;
+  // Assise, l'arrière de la cuisse devient le dessous : c'est lui qui touche le siège
+  m.epaisseur = clamp(dessous.sort((a, q) => a - q)[Math.floor(dessous.length * 0.9)] ?? 0, m.J1 * 0.12, m.J1 * 0.6);
+
+  m.prise = Math.min(E.y + 0.9 * m.B, m.sommet * 1.04 - m.paume);      // les poignets, quand elle se suspend : dans l'image
 
   // Visage : avancée, demi-largeur à hauteur des yeux, menton.
   m.faceZ = visage.reduce((a, q) => Math.max(a, Math.abs(q.x) < E.x && q.y < oeil.y ? q.z : -1), tete.z + 0.03);

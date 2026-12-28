@@ -48,7 +48,7 @@ function creerDessin(toile, etat) {
 
 export function creerPersonnage(toile, etat = INCONNU) {
   const dessin = creerDessin(toile, etat);
-  let modele = null, voulu = null, erreur = null;
+  let modele = null, voulu = null, erreur = null, geste = { geste: null, sens: 1, assise: false };
 
   async function charger(cle) {
     const nom = cle.slice(MODELE.length), toile3d = document.createElement("canvas");
@@ -63,6 +63,7 @@ export function creerPersonnage(toile, etat = INCONNU) {
       if (voulu !== cle) throw new Error("un autre personnage a été choisi entre-temps");
       modele = { ...pret, nom, toile: toile3d };
       habiller();
+      modele.conduire(geste.geste, geste.sens);
     } catch (e) {
       pret?.liberer();
       toile3d.remove();
@@ -75,7 +76,7 @@ export function creerPersonnage(toile, etat = INCONNU) {
   // La chaleur du PC : une lueur autour du modèle, qui garde ses propres couleurs
   function habiller() {
     const absent = etat.humeur === "deconnecte", lueur = absent ? ETEINT : CHALEUR[etat.chaleur ?? 0];
-    modele.changer(etat);
+    modele.changer({ ...etat, assise: geste.assise });
     modele.toile.style.filter = `${absent ? "grayscale(0.8) " : ""}drop-shadow(0 0 1px ${lueur}) drop-shadow(0 0 5px ${lueur})`;
     modele.toile.setAttribute("aria-label", `${modele.nom}, ${etat.nom}`);
   }
@@ -102,5 +103,12 @@ export function creerPersonnage(toile, etat = INCONNU) {
     /** La souris a bougé, ou on déplace le personnage : seuls les modèles 3D réagissent. */
     regarder(x, y) { modele?.regarder(x, y); },
     porter() { modele?.porter(); },
+    /** Ce que la promenade lui fait faire : { geste, sens, assise }, voir bureau/src/promenade.rs. */
+    conduire(nouveau) {
+      geste = nouveau;
+      if (modele) { habiller(); modele.conduire(geste.geste, geste.sens); }
+    },
+    /** Où sont ses pieds, son siège, ses mains levées et sa tête, en parts de la hauteur de l'image ; null pour un dessin. */
+    reperes() { return modele?.reperes() ?? null; },
   };
 }

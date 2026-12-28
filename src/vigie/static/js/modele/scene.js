@@ -8,6 +8,7 @@ import { Ressort, hasard, v3 } from "./squelette.js";
 
 const IMAGES_PAR_SECONDE = 25, TEXTURE_MAX = 512, CHAMP = 24;
 const PIEDS = -0.05;                           // le bas de l'image, sous les pieds, en hauteurs de personnage
+const { clamp, lerp } = THREE.MathUtils;
 const DEMI_CHAMP = Math.tan(THREE.MathUtils.degToRad(CHAMP / 2));
 
 function textures(racine) {
@@ -59,13 +60,18 @@ export async function creerModele(toile, octets) {
   const reduit = matchMedia("(prefers-reduced-motion: reduce)"), recul = new Ressort(0, 1.4, 1), suivi = new Ressort(0, 0.9, 1);
   const visage = v3(0, m.oeil.y, m.faceZ), saccade = { x: 0, y: 0, prochaine: 1 }, ailleurs = v3(0, 0, 1);
   const souris = { x: 0, y: 0, t: -100, k: new Ressort(0, 1.1, 1), vue: v3(0, 0, 0) };
-  let humeur = "tranquille", energie = 0, ecart = 0, t = 0, cote = 1;
+  const siege = m.cuisse.y - m.epaisseur;
+  let humeur = "tranquille", energie = 0, ecart = 0, assise = false, t = 0, cote = 1, bas = 0, repos = 1;
 
   function cadrer(dt) {
     // Les pieds en bas de l'image ; en alerte, la place des bras levés et du saut
     const haut = m.sommet * 1.06, leve = Math.max(haut, m.E.y + 0.6 * m.B + 1.25 * m.paume + 0.08 * m.sommet);
-    const h = haut + (leve - haut) * recul.pas(corps.recul ?? 0, dt), bas = PIEDS * m.sommet, large = 2.1 * (m.E.x + 0.62 * m.B);
-    cote = Math.max(h - bas, large / camera.aspect);
+    const h = haut + (leve - haut) * recul.pas(corps.recul ?? 0, dt), sol = PIEDS * m.sommet, mini = 2.1 * (m.E.x + 0.62 * m.B) / camera.aspect;
+    repos = Math.max(haut - sol, mini);
+    // Debout, les pieds ne bougent pas dans l'image quand la caméra recule ; assise, c'est le siège
+    const part = (siege - sol) / repos, a = clamp(corps.assise.x, 0, 1);
+    cote = lerp(Math.max(h - sol, mini), Math.max(repos, (h - siege) / (1 - part)), a);
+    bas = lerp(sol, siege - part * cote, a);
     const d = cote / 2 / DEMI_CHAMP, y = bas + cote / 2;
     camera.position.set(0, y + d * 0.055, d);                 // légère plongée
     camera.lookAt(0, y, 0);
@@ -92,7 +98,7 @@ export async function creerModele(toile, octets) {
   function avancer(dt) {
     t += dt;
     cadrer(dt);
-    corps.avancer(dt, { humeur, energie, ecart, reduit: reduit.matches, regard: regarder(dt) });
+    corps.avancer(dt, { humeur, energie, ecart, assise, reduit: reduit.matches, regard: regarder(dt) });
   }
   const dessiner = () => rendu.render(scene, camera);
   function tailler() {
@@ -122,10 +128,16 @@ export async function creerModele(toile, octets) {
   }, 1000 / IMAGES_PAR_SECONDE);
 
   return {
-    changer(nouvel) { ({ humeur, energie, ecart = 0 } = nouvel); },
+    changer(nouvel) { ({ humeur, energie, ecart = 0, assise = false } = nouvel); },
+    /** À quelle hauteur de l'image, depuis le bas (1 : toute l'image). C'est par là que la promenade la pose sur une fenêtre. */
+    reperes() {
+      const part = (y) => (y - PIEDS * m.sommet) / repos;
+      return { pieds: part(0), siege: part(siege), prise: part(m.prise + 0.3 * m.paume), tete: part(m.sommet) };
+    },
+    conduire(geste, sens) { corps.conduire(geste, sens); },
     /** x, y : la souris dans la page, en pixels. */
     regarder(x, y) {
-      const r = toile.getBoundingClientRect(), hauteur = (visage.y - PIEDS * m.sommet) / cote;       // celle des yeux, dans l'image
+      const r = toile.getBoundingClientRect(), hauteur = (visage.y - bas) / cote;       // celle des yeux, dans l'image
       Object.assign(souris, { x: (x - r.x - r.width / 2) / r.height, y: (r.bottom - y) / r.height - hauteur, t });
       corps.porter(false);
     },

@@ -2,6 +2,7 @@
 //! La vigie de bureau : un personnage flottant qui surveille le PC.
 mod capteurs;
 mod config;
+mod ecran;
 mod etat;
 mod fenetres;
 mod led;
@@ -9,6 +10,7 @@ mod memoire;
 mod modeles;
 mod moniteur;
 mod phrases;
+mod promenade;
 
 use tauri::Manager;
 
@@ -22,6 +24,7 @@ fn main() {
             fenetres::historique,
             fenetres::reglages,
             fenetres::silhouette,
+            fenetres::reperes,
             fenetres::deplacer,
             fenetres::mesures,
             fenetres::modele,

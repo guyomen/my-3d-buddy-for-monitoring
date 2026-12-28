@@ -13,19 +13,23 @@ const reglages = await invoke("reglages");
 const personnage = creerPersonnage($("personnage"), humeurDe(await invoke("etat")));
 
 // ---------------------------------------------------------------- la bulle
-let etat = null, sujet = null, finBulle = 0, survol = false;
+let etat = null, sujet = null, finBulle = 0, survol = false, excuse = null, plafond = 0;
 
 function afficherBulle() {
   const erreur = personnage.erreur ?? (reglages.erreur && performance.now() < 20000 ? `config.toml : ${reglages.erreur}` : null);
   $("bulle").hidden = !erreur && (!etat || !(survol || performance.now() < finBulle));
-  $("phrase").textContent = insecable(erreur ?? etat?.phrase ?? "");
-  $("gourmands").hidden = Boolean(erreur) || !etat?.gourmands;
+  if (excuse && performance.now() > excuse.fin) excuse = null;
+  if (excuse && !erreur) $("bulle").hidden = false;
+  $("phrase").textContent = insecable(erreur ?? excuse?.texte ?? etat?.phrase ?? "");
+  $("gourmands").hidden = Boolean(erreur ?? excuse) || !etat?.gourmands;
   $("gourmands").textContent = insecable(`Surtout : ${etat?.gourmands}.`);
   $("resume").hidden = !survol || !etat?.releve;
   if (etat?.releve) {
     const { cpu_temperature: cpu, gpu_temperature: gpu, ram } = etat.mesures;
     $("resume").textContent = `CPU ${degres(cpu)} · GPU ${degres(gpu)} · RAM ${pourcent(ram)}`;
   }
+  // Perchée tout en haut de l'écran, le haut de sa fenêtre dépasse : la bulle descend, quitte à cacher un peu ses cheveux
+  $("bulle").style.translate = `0 ${Math.max(0, plafond + 4 - $("bulle").offsetTop)}px`;
 }
 
 async function rafraichir() {
@@ -34,6 +38,7 @@ async function rafraichir() {
   if (nouveau !== sujet) {
     sujet = nouveau;
     finBulle = performance.now() + BAVARDAGE[etat.etat] * 1000;
+    excuse = null;                             // une alerte passe avant les bêtises
     reinitialiserSilhouette();
   }
   personnage.changer(humeurDe(etat));
@@ -51,9 +56,18 @@ let plein = vide(), avant = vide(), envoyee = "";
 function reinitialiserSilhouette() { plein = vide(); avant = vide(); }
 setInterval(() => { avant = plein; plein = vide(); }, 3000);
 
+// Par où la promenade pose un modèle 3D sur une fenêtre. Un dessin n'en a pas : tout à zéro.
+let reperesEnvoyes = "";
+function envoyerReperes(y, hauteur) {
+  const r = personnage.reperes(), px = (part) => (r ? Math.round((y + hauteur * (1 - part)) * 10) / 10 : 0);
+  const reperes = { pieds: px(r?.pieds), siege: px(r?.siege), prise: px(r?.prise), tete: px(r?.tete) }, texte = JSON.stringify(reperes);
+  if (texte !== reperesEnvoyes) { reperesEnvoyes = texte; invoke("reperes", { reperes }); }
+}
+
 function envoyerSilhouette() {
   const toile = personnage.image(), { x, y, width, height } = toile.getBoundingClientRect();
   if (!width) return;                          // un modèle 3D se prépare
+  envoyerReperes(y, height);
   const cellule = height / LIGNES;
   loupe.clearRect(0, 0, COLONNES, LIGNES);
   loupe.drawImage(toile, 0, 0, width / cellule, LIGNES);
@@ -68,6 +82,9 @@ setInterval(envoyerSilhouette, 250);
 
 // ---------------------------------------------------------------- la souris
 listen("souris", (e) => personnage.regarder(...e.payload));
+listen("geste", (e) => personnage.conduire(e.payload));
+listen("excuse", (e) => { excuse = { texte: e.payload, fin: performance.now() + 4000 }; afficherBulle(); });
+listen("plafond", (e) => { plafond = e.payload; afficherBulle(); });
 listen("survol", (e) => { survol = e.payload; afficherBulle(); });
 addEventListener("contextmenu", (e) => { e.preventDefault(); invoke("menu"); });
 let appui = null;
