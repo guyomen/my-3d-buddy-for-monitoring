@@ -762,7 +762,7 @@ mod tests {
     fn la_page_laisse_la_meme_place_a_la_bulle() {
         let css = include_str!("../../pages/compagnon.css");
         assert!(css.contains(&format!("height: calc(100vh - {HAUTEUR_BULLE}px)")));
-        assert!(css.contains(&format!("aspect-ratio: {LARGEUR_3D};")));
+        assert!(css.contains(&format!("width: calc((100vh - {HAUTEUR_BULLE}px) * {LARGEUR_3D})")));
     }
 
     #[test]

@@ -165,7 +165,6 @@ export class Corps {
     s.buste.y += 0.04 * calme * flot(t * 0.42, 2.2); s.lacet += 0.06 * calme * flot(t * 0.33, 0.8);
 
     const rythme = HUMEURS[this.humeur].rythme?.(etat.energie) ?? 1;
-    let recul = 0;
     for (const c of this.couches) {
       const actif = c.t < c.duree ? 1 : 0, r = immobile();
       c.t += dt;
@@ -173,11 +172,9 @@ export class Corps {
       c.k = c.corps.pas(actif, dt); c.kb = c.bras.pas(actif, dt); c.ka = c.avant.pas(actif, dt); c.km = c.main.pas(actif, dt);
       c.def.corps?.(c.phase, r, m);
       ajouter(s, r, c.k * (etat.reduit ? 0.5 : 1), c.miroir);
-      recul += (c.def.recul ?? 0) * c.k;
       c.pirouette = r.tour > 0 && r.tour < TAU;
     }
     this.couches = this.couches.filter((c) => c === this.action || c.pirouette || Math.max(...[c.k, c.kb, c.ka, c.km].map(Math.abs)) > 0.004);
-    this.recul = recul;
     if (etat.reduit) s.saut = 0;
     // Assise, le bassin ne bouge plus : seuls le haut du corps et les jambes qui pendent vivent encore
     s.assise = this.assise.pas(this.surSiege && !this.portee ? 1 : 0, dt);

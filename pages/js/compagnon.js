@@ -137,7 +137,7 @@ let appui = null;
 addEventListener("pointerdown", (e) => { if (e.button === 0 && e.target.localName === "canvas") appui = [e.screenX, e.screenY]; });
 addEventListener("pointermove", (e) => {
   // screenX : une fenêtre qui avance sous une souris immobile ne la caresse pas
-  if (!e.buttons && e.target.localName === "canvas" && etat && etat.etat !== "alerte" && caresse(e.screenX, performance.now())) {
+  if (!e.buttons && e.target.localName === "canvas" && etat && etat.etat !== "alerte" && caresse(e.screenX, e.screenY, performance.now())) {
     caresser(e.clientX, e.clientY);
   }
   if (appui && Math.hypot(e.screenX - appui[0], e.screenY - appui[1]) > SEUIL_GLISSER) { appui = null; personnage.porter(); invoke("deplacer"); }

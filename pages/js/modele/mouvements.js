@@ -142,8 +142,8 @@ export const POSES = {
 };
 
 // Un mouvement. duree : [min, max] en secondes ; f : vivacité ; d / g : poses du bras droit (à gauche de l'écran) et du gauche ; plier : le
-// coude se plie d'abord, pour lever la main devant soi ; recul : la caméra s'éloigne, pour garder les bras dans l'image ; regard : où
-// portent les yeux (sinon : vous, ou la souris) ; libre : ils suivent la tête ; yeux : 1 = fermés ; corps(t, s) règle la position du corps :
+// coude se plie d'abord, pour lever la main devant soi ; regard : où portent les yeux (sinon : vous, ou la souris) ; libre : ils
+// suivent la tête ; yeux : 1 = fermés ; corps(t, s) règle la position du corps :
 //   tete, buste : x penche en avant, y tourne vers la droite de l'écran, z incline ; lacet : tout le corps tourne ; tour : pirouette ;
 //   appui : d'une jambe sur l'autre ; saut, pli (genoux) ; epaules, pieds : [gauche, droit].
 // Une fois sur deux, le mouvement est joué en miroir.
@@ -163,7 +163,7 @@ export const ACTIONS = {
   // --- petites fantaisies
   coucou: { duree: [2.5, 2.5], f: 2, d: "coucou", plier: true, visage: "content", corps(t, s) { s.tete.z = 0.1 + 0.04 * Math.sin(t * 5.5); s.buste.z = 0.04; s.epaules[1] = 0.12; s.appui = -1; } },
   etire: {
-    duree: [3, 3.6], f: 1.2, d: "haut", g: "haut", plier: true, recul: 1.4, visage: "joie",
+    duree: [3, 3.6], f: 1.2, d: "haut", g: "haut", plier: true, visage: "joie",
     corps(t, s) { s.buste.x = -0.13; s.tete.x = -0.1; s.buste.z = 0.1 * Math.sin(t * 1.7); s.tete.z = 0.06 * Math.sin(t * 1.7); s.epaules[0] = s.epaules[1] = 0.2; },
   },
   regarde: { duree: [4, 5.5], f: 1.6, libre: true, d: "visiere", visage: "neutre", corps(t, s) { const o = Math.sin(t * 1.4); s.tete.y = 0.4 * o; s.buste.y = 0.2 * o; s.lacet = 0.35 * Math.sin(t * 1.4 - 0.4); s.buste.x = 0.08; s.appui = 0.9 * o; } },
@@ -171,7 +171,7 @@ export const ACTIONS = {
   cheveux: { duree: [3, 4.5], f: 1.5, d: "cheveux", visage: "content", corps(t, s) { s.tete.z = -0.13; s.tete.x = 0.05; s.tete.y = -0.12; s.lacet = 0.25; s.appui = -0.9; } },
   penche: { duree: [3, 4.5], f: 1.4, d: "dos", g: "dos", visage: "content", corps(t, s) { s.buste.x = 0.26; s.tete.x = -0.04; s.tete.z = 0.14 * Math.sin(t * 1.5); s.buste.z = 0.05 * Math.sin(t * 1.5); s.pli = 0.01; } },
   saute: {
-    duree: [1.4, 1.4], f: 2.4, d: "balance", g: "balance", recul: 0.4, visage: "joie",
+    duree: [1.4, 1.4], f: 2.4, d: "balance", g: "balance", visage: "joie",
     corps(t, s) { s.saut = 0.045 * bosse(t, 0.25, 0.36) + 0.045 * bosse(t, 0.85, 0.36); s.pli = 0.03 * (bosse(t, 0, 0.3) + bosse(t, 0.6, 0.28) + bosse(t, 1.2, 0.3)); s.tete.z = 0.08 * Math.sin(t * 5); },
   },
   // --- au travail : en rythme avec la charge du PC
@@ -180,7 +180,7 @@ export const ACTIONS = {
     corps(t, s) { const o = Math.sin(t * Math.PI); s.appui = 2 * o; s.tete.z = 0.1 * Math.sin(t * Math.PI + 0.5); s.tete.x = 0.04 * Math.sin(t * TAU * 2); s.pli = 0.02 * (1 - Math.cos(t * TAU * 2)) / 2; s.buste.y = 0.14 * Math.sin(t * TAU); s.lacet = 0.2 * o; pas(s, t * Math.PI, 0.025); },
   },
   disco: {
-    duree: [5, 8], f: 1.8, d: "disco", g: "disco", plier: true, recul: 0.8, visage: "joie",
+    duree: [5, 8], f: 1.8, d: "disco", g: "disco", plier: true, visage: "joie",
     corps(t, s) { const o = Math.sin(t * Math.PI); s.appui = 2.2 * o; s.buste.z = -0.08 * o; s.tete.z = 0.08 * o; s.lacet = 0.3 * o; s.pli = 0.02 * Math.abs(Math.cos(t * Math.PI)); s.epaules[0] = Math.max(0, o) * 0.15; s.epaules[1] = Math.max(0, -o) * 0.15; },
   },
   applaudit: { duree: [2.5, 4], f: 2, d: "applaudir", g: "applaudir", visage: "joie", corps(t, s) { s.appui = 1.4 * Math.sin(t * Math.PI); s.tete.z = 0.08 * Math.sin(t * Math.PI); s.pli = 0.012 * Math.abs(Math.sin(t * TAU)); } },
@@ -189,7 +189,7 @@ export const ACTIONS = {
   cherche: { duree: [4, 6], f: 1.7, libre: true, d: "visiere", visage: "reflexion", corps(t, s) { const o = Math.sin(t * 1.6); s.tete.y = 0.42 * o; s.buste.y = 0.22 * o; s.lacet = 0.45 * Math.sin(t * 1.6 - 0.4); s.buste.x = 0.12; s.appui = o; } },
   hesite: { duree: [5, 7], f: 1.6, d: "menton", visage: "triste", regard: [0.5, 0.3], corps(t, s) { s.tete.z = -0.1; s.tete.y = 0.15 * flot(t * 0.9, 1); s.lacet = -0.25; s.appui = 1.2 * Math.sin(t * 0.9); s.epaules[1] = 0.05; } },
   agite: {
-    duree: [4, 6], f: 2.3, d: "agite", g: "agite", plier: true, recul: 1, visage: "surprise",
+    duree: [4, 6], f: 2.3, d: "agite", g: "agite", plier: true, visage: "surprise",
     corps(t, s) { const u = t % 1.15; s.saut = 0.06 * bosse(u, 0.3, 0.42); s.pli = 0.04 * bosse(u, 0, 0.32) + 0.03 * bosse(u, 0.7, 0.32); s.tete.y = 0.14 * Math.sin(t * TAU * 1.3); s.tete.x = -0.06; s.lacet = 0.2 * Math.sin(t * 1.4); s.epaules[0] = s.epaules[1] = 0.2; },
   },
   court: {                                                    // elle court sur place, dans un sens puis dans l'autre
