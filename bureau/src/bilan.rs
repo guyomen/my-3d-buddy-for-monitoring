@@ -24,7 +24,8 @@ struct Vu {
 impl From<&Instantane> for Vu {
     fn from(i: &Instantane) -> Self {
         let mesure = |m: &str| i.mesures.get(m).copied().flatten();
-        let chaud = |m: &str| m.ends_with("temperature") || m == "gpu_point_chaud";
+        // Pas le disque : la phrase n'en parle pas
+        let chaud = |m: &str| matches!(m, "cpu_temperature" | "gpu_temperature" | "gpu_point_chaud");
         Vu {
             cpu: mesure("cpu_temperature"),
             gpu: mesure("gpu_temperature"),

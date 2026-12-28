@@ -7,6 +7,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 const LONGUEUR_MAX: usize = 200; // caractères : la bulle doit tenir au-dessus du personnage
 const FILE_MAX: usize = 20; // un programme qui s'emballe ne doit pas la faire parler pendant une heure
+const AU_CALME_MAX: usize = 3; // sinon, tout sortirait à la suite après une longue partie ; les plus récentes comptent
 const PAUSE: Duration = Duration::from_millis(250);
 const DUREE_ECLAT: Duration = Duration::from_secs(6);
 
@@ -15,7 +16,6 @@ pub enum Quand {
     /// Même en plein écran, et même si on a caché le personnage : il se montre le temps de le dire.
     Aussitot,
     /// Attend la fin du plein écran, et que le personnage soit visible.
-    #[allow(dead_code)] // servira au bilan de partie et aux nouvelles versions
     AuCalme,
 }
 
@@ -43,7 +43,14 @@ fn duree(texte: &str) -> f64 {
 }
 
 pub fn annoncer(texte: &str, quand: Quand) {
-    let (texte, mut file) = (nettoyer(texte), ouvrir(&FILE));
+    ranger(&mut ouvrir(&FILE), nettoyer(texte), quand);
+}
+
+fn ranger(file: &mut VecDeque<(String, Quand)>, texte: String, quand: Quand) {
+    let au_calme = |(_, q): &(String, Quand)| *q == Quand::AuCalme;
+    if quand == Quand::AuCalme && file.iter().filter(|a| au_calme(a)).count() >= AU_CALME_MAX {
+        file.iter().position(au_calme).and_then(|vieille| file.remove(vieille));
+    }
     if !texte.is_empty() && file.len() < FILE_MAX {
         file.push_back((texte, quand));
     }
@@ -162,5 +169,11 @@ mod tests {
         assert_eq!(suivante(&mut file, || false), None);
         assert_eq!(suivante(&mut file, || true).unwrap().0, "bilan");
         assert_eq!(suivante(&mut file, || true), None);
+        for n in 0..5 {
+            ranger(&mut file, format!("pause {n}"), Quand::AuCalme);
+        }
+        assert_eq!(file.iter().map(|a| a.0.as_str()).collect::<Vec<_>>(), ["pause 2", "pause 3", "pause 4"]);
+        (0..50).for_each(|_| ranger(&mut file, "encore".into(), Quand::Aussitot));
+        assert_eq!(file.len(), FILE_MAX);
     }
 }
