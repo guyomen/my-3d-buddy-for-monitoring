@@ -1,5 +1,5 @@
 @echo off
-rem Compile la version de bureau et la copie ici : Vigie.exe. Il faut Rust et les outils C++ de Microsoft (voir README.md).
+rem Compile la vigie et la copie ici : Vigie.exe. Il faut Rust et les outils C++ de Microsoft (voir README.md).
 cd /d "%~dp0bureau"
 set "PATH=%USERPROFILE%\.cargo\bin;%PATH%"
 cargo build --release

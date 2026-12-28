@@ -713,7 +713,7 @@ mod tests {
 
     #[test]
     fn chaque_personnage_du_menu_est_dessine() {
-        let pages = concat!(env!("CARGO_MANIFEST_DIR"), "/../src/vigie/static/js");
+        let pages = concat!(env!("CARGO_MANIFEST_DIR"), "/../pages/js");
         let liste = fs::read_to_string(format!("{pages}/personnage.js")).unwrap();
         for (cle, _) in PERSONNAGES {
             assert!(liste.contains(&format!("\"./personnages/{cle}.js\"")), "{cle}");
@@ -751,7 +751,7 @@ mod tests {
 
     #[test]
     fn la_page_laisse_la_meme_place_a_la_bulle() {
-        let css = include_str!("../../src/vigie/static/compagnon.css");
+        let css = include_str!("../../pages/compagnon.css");
         assert!(css.contains(&format!("height: calc(100vh - {HAUTEUR_BULLE}px)")));
         assert!(css.contains(&format!("aspect-ratio: {LARGEUR_3D};")));
     }

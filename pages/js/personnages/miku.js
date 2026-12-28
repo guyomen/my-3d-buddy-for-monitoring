@@ -3,7 +3,7 @@
 // https://creativecommons.org/licenses/by-nc/3.0/ Ce fichier est donc sous cette licence, et non sous Unlicense : pas de vente.
 import { CHALEUR, Calque, ETEINT, L, monte, signe } from "../dessin.js";
 
-export const NOM = "Mini Miku", TETE = [8, 2, 48];      // cadre de l'icône : x, y, côté
+export const NOM = "Mini Miku";
 const C = {
   trait: "#22303f", cheveux: "#39c5bb", clair: "#86e8df", sombre: "#22958f", peau: "#ffe6d6", ombre: "#f5c3ae", joue: "#ff9fa6",
   oeil: "#137a7f", iris: "#35cfc6", blanc: "#ffffff", rose: "#ff4f8b", noir: "#2f3a48", gris: "#4a586a", haut: "#dfe7ec", pli: "#b9c6d0",

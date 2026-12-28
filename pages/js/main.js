@@ -1,4 +1,4 @@
-// La page : interroge le serveur à chaque relevé, puis met à jour le personnage, les jauges et les courbes.
+// La page des mesures : interroge l'application à chaque relevé, puis met à jour le personnage, les jauges et les courbes.
 import { creerCartes } from "./cartes.js";
 import { creerCourbe } from "./courbes.js";
 import { el } from "./dom.js";
@@ -8,7 +8,7 @@ import { creerPersonnage } from "./personnage.js";
 import { lireEtat, lireHistorique } from "./source.js";
 
 const $ = (id) => document.getElementById(id);
-const demo = new URLSearchParams(location.search).get("humeur");    // ?humeur=alerte : voir une humeur sans chauffer le PC
+const demo = new URLSearchParams(location.search).get("humeur");    // ?humeur=alerte : voir une humeur sans chauffer le PC, dans un navigateur
 
 const personnage = creerPersonnage($("personnage"));
 const afficherCartes = creerCartes($("cartes"));
@@ -47,10 +47,9 @@ function afficherTableau(releve, mesures) {
   $("valeurs").replaceChildren(...lignes.map(([nom, ...cases]) => el("tr", {}, el("th", { scope: "row", texte: nom }), ...cases.map((texte) => el("td", { texte })))));
 }
 
-// Application de bureau seulement : la version web ne connaît pas les programmes
 function afficherProgrammes(programmes) {
-  $("programmes").hidden = !programmes?.length;
-  $("programmes").querySelector("tbody").replaceChildren(...(programmes ?? []).map((p) => {
+  $("programmes").hidden = !programmes.length;
+  $("programmes").querySelector("tbody").replaceChildren(...programmes.map((p) => {
     const nom = el("th", { scope: "row", texte: p.nom });
     if (p.detail.length) nom.append(el("small", { texte: `dont ${p.detail.map(([n, v]) => `${n} ${go(v)}`).join(", ")}` }));
     return el("tr", {}, nom, el("td", { texte: go(p.virtuelle) }), el("td", { texte: go(p.ram) }));
@@ -73,7 +72,7 @@ async function rafraichir() {
     else if (etat.releve && etat.t !== dernier?.t) histoire.points.push({ t: etat.t, ...etat.mesures });
     while (histoire.points.length && histoire.points[0].t < etat.t - histoire.duree) histoire.points.shift();
   } catch {
-    etat = { etat: "deconnecte", phrase: "Le serveur de la vigie est arrêté… Relance-moi !", problemes: [], releve: null, mesures: {} };
+    etat = { etat: "deconnecte", phrase: "Je ne reçois plus rien… Relance-moi !", problemes: [], releve: null, mesures: {} };
   }
   if (demo && ETATS[demo.split("-")[0]]) etat = simuler(etat);
   const { mesures } = etat;

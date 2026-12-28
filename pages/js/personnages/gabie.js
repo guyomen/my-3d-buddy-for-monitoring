@@ -2,7 +2,7 @@
 // de la température.
 import { Calque, L, bat, centrer, deuxYeux, monte, signe } from "../dessin.js";
 
-export const NOM = "Gabie", TETE = [13, 1, 44];      // cadre de l'icône : x, y, côté
+export const NOM = "Gabie";
 const C = {
   trait: "#3b2140", peau: "#ffe5d2", ombre: "#f3c0a6", joue: "#ff9d9a", chaud: "#ff6f63",
   cil: "#3b2140", iris: "#ffb52e", oeil: "#b9561a", pupille: "#5c2420", blanc: "#ffffff", bouche: "#b9434f", langue: "#ff7d78",

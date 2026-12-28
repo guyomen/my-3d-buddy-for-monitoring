@@ -6,7 +6,7 @@ import * as gabie from "./personnages/gabie.js";
 import * as miku from "./personnages/miku.js";
 import { lireModele } from "./source.js";
 
-// Chacun offre NOM, TETE (le cadre de son icône) et dessiner(etat, t), qui rend 64×64 couleurs « #rrggbb » ou null.
+// Chacun offre NOM et dessiner(etat, t), qui rend 64×64 couleurs « #rrggbb » ou null.
 // Les mêmes clés que dans bureau/src/fenetres.rs, qui en fait un menu.
 const PERSONNAGES = { gabie, aurelie, miku }, IMAGES_PAR_SECONDE = 10;
 const MODELE = "modele:";                 // « modele:Nom » : un fichier Nom.vrm
@@ -22,15 +22,6 @@ function creerDessin(toile, etat) {
     ctx.clearRect(0, 0, L, H);
     choisi().dessiner(etat, t).forEach((c, i) => { if (c) { ctx.fillStyle = c; ctx.fillRect(i % L, Math.floor(i / L), 1, 1); } });
   }
-  function icone() {           // sa tête dans l'onglet du navigateur
-    const petite = document.createElement("canvas"), [x, y, cote] = choisi().TETE;
-    petite.width = petite.height = 32;
-    const dessin = petite.getContext("2d");
-    dessin.imageSmoothingEnabled = false;
-    dessin.drawImage(toile, x, y, cote, cote, 0, 0, 32, 32);
-    const lien = document.querySelector("link[rel=icon]");
-    if (lien) lien.href = petite.toDataURL();
-  }
   peindre(1);
   setInterval(() => { if (!fixe.matches && !document.hidden && !toile.hidden) peindre(performance.now() / 1000); }, 1000 / IMAGES_PAR_SECONDE);
 
@@ -41,7 +32,6 @@ function creerDessin(toile, etat) {
       if (!autre) return;
       peindre(fixe.matches ? 1 : performance.now() / 1000);
       toile.setAttribute("aria-label", `${choisi().NOM}, ${nouvel.nom}`);
-      icone();
     },
   };
 }

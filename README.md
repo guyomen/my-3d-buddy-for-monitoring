@@ -157,7 +157,7 @@ winget install --id Rustlang.Rustup -e --source winget
 
 ## Comment ça marche
 
-La version de bureau est dans `bureau/` : du Rust, et [Tauri](https://v2.tauri.app/) pour les fenêtres.
+L'application est dans `bureau/` : du Rust, et [Tauri](https://v2.tauri.app/) pour les fenêtres. Ses pages sont dans `pages/`.
 
 - `capteurs.rs` lit LibreHardwareMonitor, `etat.rs` compare aux seuils et en déduit l'humeur, `phrases.rs` choisit ce qu'elle
   dit (des phrases écrites d'avance, sans IA), `moniteur.rs` répète tout ça toutes les 2 secondes.
@@ -168,26 +168,21 @@ La version de bureau est dans `bureau/` : du Rust, et [Tauri](https://v2.tauri.a
   seconde, on regarde si la souris est dessus pour rendre la fenêtre cliquable ou traversable.
 - `promenade.rs` décide où va un modèle 3D, sans rien savoir de Windows : ses tests le font marcher des heures sur de faux
   bureaux. `ecran.rs` lit les vraies fenêtres, et fait les bêtises.
-- Les pages sont dans `src/vigie/static/`, partagées avec la version web. `js/personnage.js` anime le personnage
-  choisi ; le reste ne lui parle que par `changer({ personnage, humeur, chaleur, … })`.
+- `js/personnage.js` anime le personnage choisi ; le reste ne lui parle que par `changer({ personnage, humeur, chaleur, … })`.
 - Pour ajouter un dessin : un fichier dans `js/personnages/`, une ligne dans `js/personnage.js` et une dans `fenetres.rs`.
 - `js/modele/` affiche les modèles 3D, avec [three.js](https://threejs.org/) et [three-vrm](https://github.com/pixiv/three-vrm).
   Les mouvements sont écrits en code, dans `mouvements.js`, d'après les mesures du modèle. `modeles.rs` contrôle et range les fichiers.
+- Pour voir une humeur sans chauffer le PC : `python -m http.server 5070 --bind 127.0.0.1 -d pages` (ou un autre serveur de
+  fichiers), puis `http://127.0.0.1:5070/?humeur=alerte` (`repos`, `tranquille`, `occupe`, `attention`, `attention-place`,
+  `alerte`, `alerte-place`, `deconnecte`).
 - `node bureau/icones.mjs` refait l'icône de l'application, une longue-vue.
-
-## Version web (Python)
-
-La première version, dans le navigateur : `lancer.bat`, puis http://127.0.0.1:5070. Mêmes jauges, sans la liste des programmes ; réglages dans `config.toml`.
-Elle sert aussi à voir une humeur sans chauffer le PC : `http://127.0.0.1:5070/?humeur=alerte` (`repos`, `tranquille`,
-`occupe`, `attention`, `attention-place`, `alerte`, `alerte-place`, `deconnecte`).
 
 ## Tests
 
-- `cargo test` et `cargo clippy --all-targets`, dans `bureau/`
-- `uv run --extra dev pytest` et `uv run --extra dev ruff check .`
+`cargo test` et `cargo clippy --all-targets`, dans `bureau/`.
 
 GitHub les relance à chaque envoi (`.github/workflows/ci.yml`). Pour publier une version : changez son numéro dans
-`bureau/Cargo.toml` et `pyproject.toml`, lancez les tests (ils mettent à jour les deux fichiers `.lock`), puis envoyez le tag,
+`bureau/Cargo.toml`, lancez les tests (ils mettent à jour `Cargo.lock`), puis envoyez le tag,
 `v1.2.3` par exemple. GitHub fabrique alors l'installateur, l'essaie et crée la release, avec le texte de
 `.github/release.md`.
 
@@ -196,7 +191,7 @@ GitHub les relance à chaque envoi (`.github/workflows/ci.yml`). Pour publier un
 Le projet est dans le domaine public ([Unlicense](LICENSE)) : faites-en ce que vous voulez, sans garantie. Il a été écrit avec
 une IA (Claude).
 
-Gabie et Aurélie sont des personnages originaux. three.js et three-vrm, dans `src/vigie/static/vendor/`, gardent leur licence
+Gabie et Aurélie sont des personnages originaux. three.js et three-vrm, dans `pages/vendor/`, gardent leur licence
 (MIT), jointe à côté.
 
 **Exception : Mini Miku**, un dessin de fan (`js/personnages/miku.js`), sans lien avec Crypton. *This software features an

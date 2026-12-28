@@ -1,6 +1,6 @@
 // Fabrique icons/icon.ico : node icones.mjs. Une longue-vue, pour l'application elle-même, quel que soit le personnage choisi.
 import { writeFileSync } from "node:fs";
-import { Calque, L } from "../src/vigie/static/js/dessin.js";
+import { Calque, L } from "../pages/js/dessin.js";
 
 const TRAIT = "#2b1b33", LAITON = ["#ffd45e", "#f0ae2e", "#b06f1a"], CUIR = ["#b8694a", "#8f4632", "#5f2b25"], VERRE = ["#e9fbff", "#7fd6ff", "#3b9be6"];
 // Du plus fin au plus large : [début, fin, demi-largeur, couleurs [éclairée, normale, à l'ombre]]

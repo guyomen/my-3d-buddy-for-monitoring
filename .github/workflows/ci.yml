@@ -15,9 +15,6 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.4.2
-      - run: uv run --locked --extra dev ruff check .
-      - run: uv run --locked --extra dev pytest
       - run: cargo test --locked
         working-directory: bureau
       - run: cargo clippy --locked --all-targets -- -D warnings

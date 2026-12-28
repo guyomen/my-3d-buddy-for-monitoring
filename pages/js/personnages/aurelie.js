@@ -2,7 +2,7 @@
 // température.
 import { Calque, L, bat, centrer, deuxYeux, melange, monte, signe } from "../dessin.js";
 
-export const NOM = "Aurélie", TETE = [8, 3, 47];    // cadre de l'icône : x, y, côté
+export const NOM = "Aurélie";
 const C = {
   trait: "#472a55", rose: "#ff9fc6", joue: "#ff8fa8", chaud: "#ff6464", iris: "#8f7bff", oeil: "#4b3bb0", pupille: "#2b1f63", bouche: "#a83e63", langue: "#ff7d8f",
   bouee: "#ffffff", bande: "#ff6b4a", bandeClaire: "#ff9474", bandeSombre: "#cf4a38", boueeSombre: "#cfd3ea", corde: "#5f6fb5", laiton: "#ffd04a", laitonSombre: "#d1902a",
