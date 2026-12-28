@@ -29,7 +29,7 @@ Tout le reste se trouve par un clic droit sur le personnage : en changer, choisi
 
 ### Bon à savoir
 
-- Gratuit, dans le domaine public, et écrit avec une IA (Claude).
+- Gratuit, open source (licence MIT), et écrit avec une IA (Claude).
 - Le serveur de LibreHardwareMonitor n'a pas de mot de passe : [ce que ça veut dire](https://github.com/guyomen/my-3d-buddy-for-monitoring#librehardwaremonitor).
 - Mini Miku est un dessin de fan, sans usage commercial. *This software features an adaptation of Hatsune Miku, © Crypton Future Media, Inc. 2007, licensed under a [CC BY-NC](https://creativecommons.org/licenses/by-nc/3.0/).*
 

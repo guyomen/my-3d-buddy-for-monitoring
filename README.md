@@ -233,8 +233,8 @@ GitHub les relance à chaque envoi (`.github/workflows/ci.yml`). Pour publier un
 
 ## Licence
 
-Le projet est dans le domaine public ([Unlicense](LICENSE)) : faites-en ce que vous voulez, sans garantie. Il a été écrit avec
-une IA (Claude).
+Le projet est sous [licence MIT](LICENSE) : faites-en ce que vous voulez, sans garantie, mais gardez le nom de l'auteur et le texte
+de la licence. Jusqu'à la version 1.1.0 comprise, il était dans le domaine public (Unlicense). Il a été écrit avec une IA (Claude).
 
 Gabie et Aurélie sont des personnages originaux. three.js et three-vrm, dans `pages/vendor/`, gardent leur licence
 (MIT), jointe à côté.

@@ -1,6 +1,6 @@
 // Mini Miku, dont le voyant du casque prend la couleur de la température.
 // This file features an adaptation of Hatsune Miku, © Crypton Future Media, Inc. 2007, licensed under a CC BY-NC:
-// https://creativecommons.org/licenses/by-nc/3.0/ Ce fichier est donc sous cette licence, et non sous Unlicense : pas de vente.
+// https://creativecommons.org/licenses/by-nc/3.0/ Ce fichier est donc sous cette licence, et non sous MIT : pas de vente.
 import { CHALEUR, Calque, ETEINT, L, monte, signe } from "../dessin.js";
 
 export const NOM = "Mini Miku";
