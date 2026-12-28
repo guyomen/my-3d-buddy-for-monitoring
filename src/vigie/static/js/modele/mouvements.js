@@ -1,10 +1,10 @@
 // Tout ce qu'un modèle 3D sait jouer, et ce que chaque humeur en fait. Ajouter un mouvement : une entrée dans ACTIONS, et son nom
 // dans HUMEURS. Les mouvements « conduits » (marche, saut…) sont demandés par la promenade : bureau/src/promenade.rs.
 import { MathUtils } from "three";
-import { TAU, flot, v3 } from "./squelette.js";
+import { APPUI, TAU, flot, v3 } from "./squelette.js";
 
 const { smoothstep, degToRad: rad } = MathUtils;
-const { lerp } = MathUtils, PAS_MARCHE = 0.14, TEMPS_MARCHE = 0.8;      // à cette allure, les pieds ne glissent pas : voir ALLURE, dans promenade.rs
+const { lerp } = MathUtils;
 export const DUREE_HISSE = 1.1;                               // la même que dans promenade.rs
 const bosse = (t, debut, duree) => { const u = (t - debut) / duree; return u > 0 && u < 1 ? 4 * u * (1 - u) : 0; };
 
@@ -18,8 +18,12 @@ export const POSES = {
   },
   // --- en promenade
   marche(m, t, i) {
-    const a = rad(m.repos), o = -Math.cos(t * TAU / TEMPS_MARCHE + i * Math.PI);
-    return { main: v3(m.E.x + m.B * Math.sin(a) * 0.8, m.E.y - m.B * (0.93 - 0.07 * Math.abs(o)), m.E.z + (0.05 + 0.34 * o) * m.B), coude: v3(0.3, 0, -1), doigts: v3(0.05, -1, 0.35 + 0.3 * o), paume: v3(-1, 0, 0), forme: "souple" };
+    // Le bras part à l'opposé de la jambe, un peu en retard ; le coude se plie devant et se déplie derrière
+    const o = -Math.cos(t / m.pas.cycle * TAU + i * Math.PI - 0.35), bras = 0.01 + 0.3 * o, avant = bras + 0.3 + 0.18 * o, cote = Math.sin(rad(m.repos)) * 0.8;
+    return {
+      main: v3(m.E.x + m.B * cote, m.E.y - (m.L1 * Math.cos(bras) + m.L2 * Math.cos(avant)) * Math.sqrt(1 - cote * cote), m.E.z + m.L1 * Math.sin(bras) + m.L2 * Math.sin(avant)),
+      coude: v3(0.3, 0, -1), doigts: v3(0.02, -Math.cos(avant), Math.sin(avant)), paume: v3(-1, 0, 0.1), forme: "souple",
+    };
   },
   vol(m, t, i) {
     return { main: v3(m.E.x + 0.62 * m.B, m.E.y + (0.3 + 0.08 * Math.sin(t * 9 + i)) * m.B, m.E.z + 0.2 * m.B), coude: v3(0.3, -0.4, -1), doigts: v3(0.8, 0.6, 0.2), paume: v3(0, -1, 0.3), forme: "ouverte" };
@@ -40,6 +44,10 @@ export const POSES = {
   bord(m) {
     const y = m.cuisse.y - m.epaisseur + 0.1 * m.B;
     return { main: v3(Math.max(m.largeur(m.cuisse.y), m.cuisse.x * 2) + 0.1 * m.B, y, m.cuisse.z + 0.12 * m.B), coude: v3(0.6, 0, -1), doigts: v3(0.25, -0.35, 1), paume: v3(0, -1, -0.3), forme: "souple" };
+  },
+  // La main cherche le bord, avant de s'asseoir
+  vise(m) {
+    return { main: v3(m.E.x + 0.24 * m.B, m.E.y - 0.92 * m.B, m.E.z - 0.14 * m.B), coude: v3(0.5, 0, -1), doigts: v3(0.35, -1, -0.1), paume: v3(0, -0.4, -1), forme: "souple" };
   },
   genoux(m) {
     return { main: v3(m.cuisse.x * 0.9, m.cuisse.y + m.epaisseur + 0.02 * m.B, m.cuisse.z + 0.5 * m.J1), coude: v3(1, -0.2, -0.5), doigts: v3(-0.35, -0.1, 1), paume: v3(0, -1, 0), forme: "souple" };
@@ -198,17 +206,31 @@ export const ACTIONS = {
   baille: { duree: [2.6, 3], f: 1.2, d: "bouche", visage: "surprise", yeux: 1, corps(t, s) { s.tete.x = -0.12; s.buste.x = -0.05; s.tete.z = 0.05; s.lacet = 0.2; s.epaules[0] = s.epaules[1] = 0.1; } },
   // --- en promenade : joués tant que la promenade le demande. cap : vers où elle se tourne, en radians, du côté où elle va
   marche: {
-    f: 3, cap: 1.25, conduit: true, libre: true, d: "marche", g: "marche", visage: "content",
-    corps(t, s) {
-      const phase = t / TEMPS_MARCHE;
-      s.pieds.forEach((p, i) => {                             // au sol, le pied recule à vitesse constante ; en l'air, il revient
-        const u = (phase + i / 2) % 1, w = 2 * u - 1;
-        p.z = PAS_MARCHE * (w < 0 ? 1 - 4 * u : 2 * smoothstep(w, 0, 1) - 1);
-        p.haut = w < 0 ? 0 : 0.045 * Math.sin(w * Math.PI);
+    f: 3, cap: 1.25, conduit: true, libre: true, serre: 0.85, d: "marche", g: "marche", visage: "content",
+    corps(t, s, { pas }) {
+      const phase = t / pas.cycle, { demi, centre, jambe } = pas, vitesse = 2 * demi / APPUI;
+      s.pieds.forEach((p, i) => {
+        const u = (phase + i / 2) % 1, w = (u - APPUI) / (1 - APPUI);
+        // Au sol, le pied recule à vitesse constante ; en l'air, il revient sans à-coup (courbe de Hermite)
+        p.z = centre + (w < 0 ? demi - vitesse * u : demi * (2 * w * w * (3 - 2 * w) - 1) - vitesse * (1 - APPUI) * (w * (1 - w) ** 2 - w * w * (1 - w)));
+        // Il se pose sur le talon, se déroule, puis pousse sur la pointe : la cheville tourne autour du bout qui touche le sol
+        const pointe = 0.75 * smoothstep(u, 0.42, 0.68) * (1 - smoothstep(u, 0.68, 0.88)), talon = 0.3 * (1 - smoothstep(u, 0, 0.12) + smoothstep(u, 0.8, 0.98));
+        const tourne = (a, bras, sens) => { p.z += sens * (bras * (1 - Math.cos(a)) + pas.cheville * Math.sin(a)); p.haut += bras * Math.sin(a) - pas.cheville * (1 - Math.cos(a)); };
+        tourne(pointe, pas.pointe, 1); tourne(talon, pas.talon, -1);
+        if (w > 0) p.haut += 0.04 * jambe * Math.sin(w * Math.PI);
+        p.angle = pointe - talon; p.dirige = 1; p.lacet = 0.06;
       });
-      s.pli = 0.006 * (1 + Math.cos(phase * TAU * 2)); s.buste.x = 0.05; s.buste.y = 0.09 * Math.cos(phase * TAU); s.tete.z = 0.02 * Math.sin(phase * TAU);
+      const deux = Math.cos(phase * TAU * 2 - 0.5), un = Math.cos(phase * TAU - 0.2);
+      s.pli = jambe * (0.02 + 0.015 * deux);                 // jambes presque tendues ; le corps descend quand les deux pieds sont posés, et remonte au milieu du pas
+      // Le bassin suit la jambe qui avance et descend du côté du pied levé ; les épaules font l'inverse, le dos se tord entre les deux
+      const cote = Math.sin(phase * TAU - 0.2);
+      s.bassin.x = 0.085; s.bassin.y = -0.11 * un; s.bassin.z = 0.05 * cote;
+      s.dos = 0.13 + 0.03 * Math.cos(phase * TAU * 2 - 1.1); s.buste.y = 0.3 * un; s.buste.z = -0.075 * cote;
+      s.tete.x = 0.03 - 0.02 * deux; s.tete.y = -0.02 * un; s.tete.z = 0.02 * cote; s.epaules[0] = -0.03 * un; s.epaules[1] = 0.03 * un;
     },
   },
+  // Avant de s'asseoir : elle se tourne un peu, et regarde derrière elle où elle va se poser
+  vise: { f: 2, cap: 0.55, conduit: true, libre: true, d: "vise", visage: "neutre", corps(t, s) { const u = smoothstep(t, 0, 0.3); s.tete.x = 0.5 * u; s.tete.y = -0.85 * u; s.buste.x = 0.16 * u; s.buste.y = -0.3 * u; s.buste.z = 0.04 * u; s.pli = 0.012 * u; } },
   saut: { f: 5, cap: 0.95, conduit: true, libre: true, d: "vol", g: "vol", visage: "joie", corps(t, s) { Object.assign(s.pieds[0], { haut: 0.12, z: 0.1 }); Object.assign(s.pieds[1], { haut: 0.08, z: -0.1 }); s.buste.x = 0.14; s.tete.x = -0.1; } },
   chute: { f: 5, cap: 0.4, conduit: true, d: "agite", g: "agite", visage: "surprise", corps(t, s) { s.pieds.forEach((p, i) => { p.haut = 0.05; p.z = 0.05 * Math.sin(t * 11 + i * Math.PI); }); s.buste.z = 0.06 * Math.sin(t * 6); s.tete.x = 0.15; } },
   grimpe: {

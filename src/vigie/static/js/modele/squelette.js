@@ -112,6 +112,9 @@ export function poserDoigts(cote, forme, sortie) {
 // Mesures prises sur le modèle au repos (bras en croix) : la même pose convient à un chibi et à un personnage élancé.
 // ---------------------------------------------------------------------------
 
+/** La part du cycle où un pied est posé : plus de la moitié, il y a toujours un pied au sol. */
+export const APPUI = 0.6;
+
 export function mesurer(vrm) {
   const h = vrm.humanoid;
   vrm.scene.updateMatrixWorld(true);
@@ -125,6 +128,9 @@ export function mesurer(vrm) {
     paume: P.distanceTo(doigt) * 1.15, cuisse, cheville, J1: cuisse.distanceTo(genou), J2: genou.distanceTo(cheville),
   };
   m.B = m.L1 + m.L2;
+  // De profil, les jambes d'un modèle ne sont pas tout à fait verticales au repos
+  const profil = (a, b) => v3(0, b.y - a.y, b.z - a.z).normalize();
+  m.versGenou = profil(cuisse, genou); m.versCheville = profil(genou, cheville);
 
   // Chaque os du modèle appartient à une région : bras, tête, cheveux ou corps.
   const region = new Map();
@@ -144,7 +150,7 @@ export function mesurer(vrm) {
   const largeur = new Float32Array(N), avancee = new Float32Array(N).fill(-1);
   const visage = [], cheveuxHaut = [];
   let sommet = 0, manche = 0;
-  const osCuisse = h.getRawBoneNode('leftUpperLeg'), dessous = [];
+  const osCuisse = h.getRawBoneNode('leftUpperLeg'), dessous = [], osPied = ['leftFoot', 'leftToes'].map((n) => h.getRawBoneNode(n)), semelle = [];
   const p = new V3(), si = new THREE.Vector4(), sw = new THREE.Vector4();
   vrm.scene.traverse((o) => {
     if (!o.isMesh || !o.geometry.attributes.position) return;
@@ -158,6 +164,7 @@ export function mesurer(vrm) {
         os = sw.x >= sw.y && sw.x >= sw.z && sw.x >= sw.w ? si.x : sw.y >= sw.z && sw.y >= sw.w ? si.y : sw.z >= sw.w ? si.z : si.w;
         r = regions[os];
         if (o.skeleton.bones[os] === osCuisse) dessous.push(cuisse.z - p.z);
+        if (osPied.includes(o.skeleton.bones[os]) && p.y < cheville.y * 0.7) semelle.push(p.z - cheville.z);
       }
       if (r === 'corps') {
         const t = tranche(p.y), ax = Math.abs(p.x);
@@ -182,6 +189,15 @@ export function mesurer(vrm) {
   m.sommet = sommet || tete.y * 1.3;
   // Assise, l'arrière de la cuisse devient le dessous : c'est lui qui touche le siège
   m.epaisseur = clamp(dessous.sort((a, q) => a - q)[Math.floor(dessous.length * 0.9)] ?? 0, m.J1 * 0.12, m.J1 * 0.6);
+
+  // Le pas, en hauteurs de personnage, d'après ses jambes : de petites jambes font de petits pas, plus vifs
+  semelle.sort((a, q) => a - q);
+  const jambe = (m.J1 + m.J2) / m.sommet, bout = (k, defaut) => (semelle[Math.floor((semelle.length - 1) * k)] ?? defaut * m.sommet) / m.sommet;
+  m.pas = {
+    jambe, demi: 0.4 * jambe, centre: (cuisse.z - cheville.z) / m.sommet - 0.05 * jambe, cycle: clamp(1.05 * Math.sqrt(jambe / 0.48), 0.7, 1.15),       // demi : la moitié d'un appui ; centre : son milieu, un peu derrière le bassin ; cycle : deux pas, en secondes
+    pointe: clamp(bout(0.96, 0.08), 0.02, 0.13), talon: clamp(-bout(0.04, -0.03), 0.01, 0.06), cheville: cheville.y / m.sommet,
+  };
+  m.pas.allure = 2 * m.pas.demi / (APPUI * m.pas.cycle);       // par seconde : à cette vitesse, le pied posé ne glisse pas
 
   m.prise = Math.min(E.y + 0.9 * m.B, m.sommet * 1.04 - m.paume);      // les poignets, quand elle se suspend : dans l'image
 

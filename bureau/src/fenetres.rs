@@ -44,9 +44,10 @@ const PIEDS: [(&str, &str, i32); 5] = [
     ("pieds-ecartes-3", "Très écartés", 7),
 ];
 /// Clé, nom dans le menu, et ce que fait un modèle 3D. Les dessins restent où on les met.
-const MODES: [(&str, &str, Mode); 4] = [
+const MODES: [(&str, &str, Mode); 5] = [
     ("mode-simple", "Simple : reste où on le met", Mode::Simple),
     ("mode-fenetre", "Sur fenêtre : s'assoit où on le pose", Mode::Fenetre),
+    ("mode-souris", "Suis-moi : marche vers la souris", Mode::Souris),
     ("mode-aventure", "Aventure : saute et grimpe partout", Mode::Aventure),
     ("mode-chipie", "Chipie : l'aventure, et des bêtises", Mode::Chipie),
 ];
@@ -79,6 +80,8 @@ pub struct Reperes {
     siege: f64,
     prise: f64,
     tete: f64,
+    /// Sa vitesse en marchant, par seconde : elle dépend de ses jambes.
+    allure: f64,
 }
 
 #[derive(Clone, Serialize)]
@@ -523,7 +526,7 @@ fn suivre(f: WebviewWindow, fichier: PathBuf, mut ecrite: (i32, i32)) -> tauri::
             if !lu || echelle <= 0.0 {
                 continue;
             }
-            promenade.avancer(&f, dt, cadre, echelle, appuye, dessus && regard < 3.0);
+            promenade.avancer(&f, dt, cadre, echelle, appuye, dessus && regard < 3.0, souris.x);
             // Bouton enfoncé : un déplacement est en cours (d'elle, ou de quelque chose qui passe au-dessus)
             if appuye {
                 vue = None;
@@ -587,7 +590,17 @@ impl Promenade {
         }
     }
 
-    fn avancer(&mut self, f: &WebviewWindow, dt: f64, cadre: RECT, echelle: f64, appuye: bool, retenu: bool) {
+    #[expect(clippy::too_many_arguments)]
+    fn avancer(
+        &mut self,
+        f: &WebviewWindow,
+        dt: f64,
+        cadre: RECT,
+        echelle: f64,
+        appuye: bool,
+        retenu: bool,
+        souris: i32,
+    ) {
         let bureau = f.state::<Bureau>();
         let mode = bureau.choix.lock().unwrap_or_else(|e| e.into_inner()).mode();
         let r = *bureau.reperes.lock().unwrap_or_else(|e| e.into_inner());
@@ -596,6 +609,7 @@ impl Promenade {
             siege: r.siege * echelle,
             prise: r.prise * echelle,
             taille: (r.pieds - r.tete) * echelle,
+            allure: r.allure * echelle,
         };
         if g.taille < 1.0 {
             // Un dessin, ou un modèle 3D qui se prépare : pas de promenade
@@ -640,6 +654,7 @@ impl Promenade {
                 sieste: instantane.etat.etat == "repos",
                 retenu,
                 personne: !appuye && ecran::inactivite() > 4.0,
+                souris: souris.into(),
             };
             match p.pas(dt, &self.monde, &g, moment) {
                 Some(Farce::Reduire(id)) => ecran::reduire(id),

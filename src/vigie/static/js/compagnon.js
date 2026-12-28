@@ -60,7 +60,7 @@ setInterval(() => { avant = plein; plein = vide(); }, 3000);
 let reperesEnvoyes = "";
 function envoyerReperes(y, hauteur) {
   const r = personnage.reperes(), px = (part) => (r ? Math.round((y + hauteur * (1 - part)) * 10) / 10 : 0);
-  const reperes = { pieds: px(r?.pieds), siege: px(r?.siege), prise: px(r?.prise), tete: px(r?.tete) }, texte = JSON.stringify(reperes);
+  const reperes = { pieds: px(r?.pieds), siege: px(r?.siege), prise: px(r?.prise), tete: px(r?.tete), allure: Math.round(hauteur * (r?.allure ?? 0) * 10) / 10 }, texte = JSON.stringify(reperes);
   if (texte !== reperesEnvoyes) { reperesEnvoyes = texte; invoke("reperes", { reperes }); }
 }
 

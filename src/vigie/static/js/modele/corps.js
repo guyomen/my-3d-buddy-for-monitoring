@@ -9,7 +9,7 @@ import { ACTIONS, HUMEURS, POSES, pas } from "./mouvements.js";
 import { MAINS, Ressort, TAU, flot, hasard, mesurer, poserDoigts, resoudreBras, v3 } from "./squelette.js";
 import { RESSORTS_AJOUTES, Visage } from "./visage.js";
 
-const Q4 = THREE.Quaternion, X = v3(1, 0, 0), Z = v3(0, 0, 1), BAS = v3(0, -1, 0), PAS = 1 / 60;
+const Q4 = THREE.Quaternion, X = v3(1, 0, 0), Z = v3(0, 0, 1), PAS = 1 / 60;
 const { clamp, smoothstep } = THREE.MathUtils;
 const _q = new Q4(), _q2 = new Q4(), _e = new THREE.Euler();
 
@@ -18,14 +18,15 @@ const OS_BUSTE = ["spine", "chest", "upperChest", "neck", "head", "leftShoulder"
 const auHasard = (liste) => liste[Math.floor(Math.random() * liste.length)];
 const tourne = (a) => Math.atan2(Math.sin(a), Math.cos(a));    // le même angle, entre -π et π
 
-const pied = () => ({ x: 0, z: 0, haut: 0, lacet: 0 });
-const immobile = () => ({ tete: v3(0, 0, 0), buste: v3(0, 0, 0), epaules: [0, 0], pieds: [pied(), pied()], saut: 0, pli: 0, appui: 0, lacet: 0, tour: 0 });
+const pied = () => ({ x: 0, z: 0, haut: 0, lacet: 0, angle: 0, dirige: 0 });       // dirige : 1 si le mouvement choisit lui-même l'angle du pied
+// dos : son arrondi, le bas un peu creusé et le haut vers l'avant ; la tête reste droite
+const immobile = () => ({ tete: v3(0, 0, 0), buste: v3(0, 0, 0), bassin: v3(0, 0, 0), dos: 0, epaules: [0, 0], pieds: [pied(), pied()], saut: 0, pli: 0, appui: 0, lacet: 0, tour: 0 });
 
 /** Ajoute l'état r à s, avec le poids k. miroir : la droite et la gauche sont échangées. */
 function ajouter(s, r, k, miroir) {
   const c = miroir ? -k : k, [a, b] = miroir ? [1, 0] : [0, 1];
-  for (const n of ["tete", "buste"]) { s[n].x += k * r[n].x; s[n].y += c * r[n].y; s[n].z += c * r[n].z; }
-  for (const n of ["saut", "pli"]) s[n] += k * r[n];
+  for (const n of ["tete", "buste", "bassin"]) { s[n].x += k * r[n].x; s[n].y += c * r[n].y; s[n].z += c * r[n].z; }
+  for (const n of ["saut", "pli", "dos"]) s[n] += k * r[n];
   for (const n of ["appui", "lacet"]) s[n] += c * r[n];
   s.tour += miroir ? -r.tour : r.tour;                        // une pirouette va jusqu'au bout
   [a, b].forEach((de, vers) => { s.epaules[vers] += k * r.epaules[de]; for (const n in s.pieds[vers]) s.pieds[vers][n] += k * r.pieds[de][n]; });
@@ -47,8 +48,8 @@ export class Corps {
     this.angle = 0; this.marche = 0; this.pietine = new Ressort(0, 2, 1); this.attention = new Ressort(1, 1.2, 1);
     this.ecart = new Ressort(0, 1.5, 1);                      // des pieds, en plus de celui du modèle
     this.appui = new Ressort(0, 0.32, 1); this.appuiCible = 0; this.prochainAppui = 3;
-    this.assise = new Ressort(0, 1.6, 0.9); this.surSiege = false; this.jambes = 0; this.jupe = [];
-    this.cap = new Ressort(0, 1.8, 1); this.conduite = new Ressort(0, 3, 1);
+    this.assise = new Ressort(0, 0.7, 1); this.surSiege = false; this.jambes = 0; this.jupe = [];
+    this.cap = new Ressort(0, 1.8, 1); this.serre = new Ressort(0, 2, 1); this.conduite = new Ressort(0, 3, 1);
     this.fermeture = new Ressort(0, 0.9, 1);
     this.clin = { debut: -1, prochain: 1.5 };
     this.lacet = new Ressort(0, 1.3, 1); this.tangage = new Ressort(0, 1.3, 1);
@@ -164,7 +165,7 @@ export class Corps {
       c.t += dt;
       c.phase += dt * (HUMEURS[this.humeur].fond.includes(c.nom) ? rythme : 1) * (etat.reduit ? 0.4 : 1);
       c.k = c.corps.pas(actif, dt); c.kb = c.bras.pas(actif, dt); c.ka = c.avant.pas(actif, dt); c.km = c.main.pas(actif, dt);
-      c.def.corps?.(c.phase, r);
+      c.def.corps?.(c.phase, r, m);
       ajouter(s, r, c.k * (etat.reduit ? 0.5 : 1), c.miroir);
       recul += (c.def.recul ?? 0) * c.k;
       c.pirouette = r.tour > 0 && r.tour < TAU;
@@ -179,7 +180,7 @@ export class Corps {
     // Assise, de trois quarts ; conduite, tournée vers là où elle va
     const { def: { cap = 0, conduit } } = this.action, mene = this.conduite.pas(conduit ? 1 : 0, dt);
     s.appui *= 1 - mene;
-    s.lacet = s.lacet * (0.35 + 0.65 * debout) * (1 - mene) + this.cap.pas(this.portee ? 0 : (cap || 0.55 * s.assise) * this.sens, dt);
+    s.lacet = s.lacet * (0.35 + 0.65 * debout) * (1 - mene) + this.cap.pas(this.portee ? 0 : (cap || 0.55 * (this.surSiege ? 1 : s.assise)) * this.sens, dt);
     this.jambes += dt * 2.4 * (HUMEURS[this.humeur].jambes ?? 1) ** 0.5 * rythme;
     s.balance = (HUMEURS[this.humeur].jambes ?? 1) * calme * (1 - debout);
 
@@ -194,7 +195,9 @@ export class Corps {
     libre.x += 0.008 * relache; libre.z += 0.018 * relache; libre.lacet += 0.22 * relache;
 
     const pieds = this.ecart.pas(etat.ecart, dt);
-    for (const p of s.pieds) p.x += pieds;
+    // En marche, les pieds se posent presque l'un devant l'autre, et assise, les genoux restent serrés, même si on lui a écarté les jambes
+    const serre = this.serre.pas(this.action.def.serre ?? 0, dt);
+    for (const p of s.pieds) p.x += pieds * (1 - serre) * debout - 0.4 * serre * m.cheville.x / m.sommet;
 
     // La tête reste tournée vers le point regardé, les yeux font le reste ; sauf quand le mouvement la fait regarder ailleurs
     for (const { reglage, force, vers: repos } of this.jupe) {
@@ -238,10 +241,11 @@ export class Corps {
   poserCorps(s) {
     const m = this.mesures, q = this.quats, roulis = s.appui * 0.05;       // le bassin s'incline, le buste compense
     const met = (nom, x, y, z) => q[nom].setFromEuler(_e.set(x, y, z, "YXZ"));
-    const etages = this.os.upperChest ? [["spine", 0.35], ["chest", 0.35], ["upperChest", 0.3]] : this.os.chest ? [["spine", 0.45], ["chest", 0.55]] : [["spine", 1]];
-    for (const [nom, k] of etages) met(nom, s.buste.x * k, s.buste.y * k, (s.buste.z - roulis * 1.5) * k);
+    // Pour chaque os : sa part des mouvements du buste, et de l'arrondi du dos
+    const etages = this.os.upperChest ? [["spine", 0.35, -0.3], ["chest", 0.35, 0.5], ["upperChest", 0.3, 0.8]] : this.os.chest ? [["spine", 0.45, -0.1], ["chest", 0.55, 1.1]] : [["spine", 1, 1]];
+    for (const [nom, k, rond] of etages) met(nom, s.buste.x * k + s.dos * rond, s.buste.y * k, (s.buste.z - roulis * 1.5) * k);
     const tx = s.tete.x - s.buste.x * 0.6, ty = s.tete.y - s.buste.y * 0.7, tz = s.tete.z - s.buste.z * 0.4 + roulis * 0.4;
-    met("neck", tx * 0.4, ty * 0.4, tz * 0.4); met("head", tx * 0.6, ty * 0.6, tz * 0.6);
+    met("neck", tx * 0.4 + s.dos * 0.35, ty * 0.4, tz * 0.4); met("head", tx * 0.6 - s.dos * 1.25 - s.bassin.x * 0.8, ty * 0.6, tz * 0.6);
     met("leftShoulder", 0, 0, s.epaules[0]); met("rightShoulder", 0, 0, -s.epaules[1]);
 
     // Bassin, puis jambes par cinématique inverse : les pieds restent au sol
@@ -254,12 +258,12 @@ export class Corps {
       const pend = v3(c * (m.cuisse.x * 0.7 + p.x * m.sommet), m.cuisse.y - 0.08 * m.J1 - m.J2 * Math.cos(a), m.cuisse.z + 0.99 * m.J1 + m.J2 * Math.sin(a));
       return debout.lerp(pend, s.assise);
     });
-    // Pieds écartés, le bassin descend : les jambes ne s'étirent pas
-    const atteinte = (p, i) => p.y + Math.sqrt(Math.max(0, longueur ** 2 - (p.x - (i ? -1 : 1) * m.cuisse.x - dx) ** 2 - (p.z - m.cuisse.z) ** 2)) - m.cuisse.y;
+    // Pieds écartés, le bassin descend : les jambes ne s'étirent pas. En marche, c'est le pied arrière qui se décolle un peu plus tôt
+    const atteinte = (p, i) => p.y + Math.sqrt(Math.max(0, longueur ** 2 - (p.x - (i ? -1 : 1) * m.cuisse.x - dx) ** 2 - (p.z - m.cuisse.z) ** 2)) - m.cuisse.y + 0.03 * m.sommet * s.pieds[i].dirige;
     const dy = Math.min(-0.004 * m.sommet - s.pli + s.saut, ...chevilles.map(atteinte));
     const hanches = this.os.hips.position.copy(this.hanchesRepos);
     hanches.x += this.v0 ? -dx : dx; hanches.y += dy;
-    met("hips", s.pli * 0.4 / m.sommet, s.buste.y * -0.15, roulis);
+    met("hips", s.pli * 0.4 / m.sommet + s.bassin.x, s.buste.y * -0.15 + s.bassin.y, roulis + s.bassin.z);
     _q2.copy(q.hips).invert();
     for (const [cote, , i] of COTES) {
       const c = i ? -1 : 1;
@@ -268,10 +272,10 @@ export class Corps {
       n.normalize();
       const cosA = clamp((m.J1 ** 2 + d * d - m.J2 ** 2) / (2 * m.J1 * d), -1, 1), pole = Z.clone().addScaledVector(n, -n.z).normalize();
       const d1 = n.clone().multiplyScalar(cosA).addScaledVector(pole, Math.sqrt(1 - cosA * cosA)), d2 = n.clone().multiplyScalar(d).addScaledVector(d1, -m.J1).normalize();
-      const cuisse = new Q4().setFromUnitVectors(BAS, d1), tibia = new Q4().setFromUnitVectors(BAS, d2);
+      const cuisse = new Q4().setFromUnitVectors(m.versGenou, d1), tibia = new Q4().setFromUnitVectors(m.versCheville, d2);
       q[`${cote}UpperLeg`].copy(_q2).multiply(cuisse);
       q[`${cote}LowerLeg`].copy(cuisse).invert().multiply(tibia);
-      q[`${cote}Foot`].copy(tibia).invert().multiply(_q.setFromEuler(_e.set(clamp(s.saut / m.sommet * 6 + p.haut * 9 + 0.35 * s.assise, 0, 0.7), c * p.lacet, 0, "YXZ")));
+      q[`${cote}Foot`].copy(tibia).invert().multiply(_q.setFromEuler(_e.set(clamp(s.saut / m.sommet * 6 + p.haut * 9 + 0.35 * s.assise, 0, 0.7) * (1 - p.dirige) + p.angle, c * p.lacet, 0, "YXZ")));
     }
   }
 

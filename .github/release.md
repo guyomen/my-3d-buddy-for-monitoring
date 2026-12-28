@@ -2,9 +2,10 @@ Un petit personnage flotte sur votre bureau et surveille le PC : températures, 
 
 ### Nouveau
 
-- **Quatre modes pour les modèles 3D**, par un clic droit, *Mode* :
+- **Cinq modes pour les modèles 3D**, par un clic droit, *Mode* :
   - *Simple* : il reste où on le met, comme avant ;
   - *Sur fenêtre* : il s'assoit sur la fenêtre où on le pose, et la suit ;
+  - *Suis-moi* : il marche vers la souris et s'arrête à côté ;
   - *Aventure* : il se promène, saute d'une fenêtre à l'autre, les escalade, et s'assoit quand l'envie lui prend ;
   - *Chipie* : l'aventure, plus une bêtise de temps en temps. Il réduit ou pousse une fenêtre, mais ne ferme jamais rien.
 - **La mémoire a sa courbe** : la RAM et la mémoire de la carte graphique, avec les autres mesures.

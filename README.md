@@ -82,11 +82,12 @@ Clic droit, *Mode (modèles 3D)*. Les dessins, eux, restent où on les met.
 
 - **Simple** : il reste où on le met.
 - **Sur fenêtre** : posez-le sur le bord d'une fenêtre, ou sur la barre des tâches. Il s'y assoit, et la suit quand elle bouge.
+- **Suis-moi** : il marche vers la souris et s'arrête à côté.
 - **Aventure** : il se promène, saute d'une fenêtre à l'autre, les escalade, et s'assoit quand l'envie lui prend.
 - **Chipie** : l'aventure, plus une bêtise de temps en temps. Il réduit la fenêtre où il se tient, la secoue ou surfe dessus.
 
-En promenade, il ne bouge plus si la souris est sur lui, si le PC a un problème, ou si une application est en plein écran. Il ne
-monte pas sur une fenêtre agrandie : il n'y a pas de place au-dessus.
+En *Aventure* et en *Chipie*, il ne bouge plus si la souris est sur lui ou si le PC a un problème. Dans tous les modes, il s'arrête
+quand une application est en plein écran. Il ne monte pas sur une fenêtre agrandie : il n'y a pas de place au-dessus.
 
 Une chipie ne ferme jamais rien : un clic suffit pour tout remettre. Elle attend que personne ne touche au clavier ni à la souris,
 et ne recommence pas avant 2 minutes. Pour amuser quelqu'un avec, installez-la avec son accord : la vigie voit les programmes

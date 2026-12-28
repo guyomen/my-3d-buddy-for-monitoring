@@ -4,9 +4,10 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { VRMLoaderPlugin, VRMUtils } from "@pixiv/three-vrm";
 import { Corps } from "./corps.js";
+import { ACTIONS } from "./mouvements.js";
 import { Ressort, hasard, v3 } from "./squelette.js";
 
-const IMAGES_PAR_SECONDE = 25, TEXTURE_MAX = 512, CHAMP = 24;
+const IMAGES_PAR_SECONDE = 25, EN_PROMENADE = 60, TEXTURE_MAX = 512, CHAMP = 24;
 const PIEDS = -0.05;                           // le bas de l'image, sous les pieds, en hauteurs de personnage
 const { clamp, lerp } = THREE.MathUtils;
 const DEMI_CHAMP = Math.tan(THREE.MathUtils.degToRad(CHAMP / 2));
@@ -118,21 +119,25 @@ export async function creerModele(toile, octets) {
   const taille = new ResizeObserver(tailler);
   taille.observe(toile);
   tailler();
-  let avant = performance.now(), tours = 0;
-  const boucle = setInterval(() => {
+  let avant = performance.now(), tours = 0, boucle = 0;
+  // Quand sa fenêtre avance, il faut autant d'images que de pas de la fenêtre : sinon, les pieds tremblent sur place
+  const suivante = () => { boucle = setTimeout(tour, 1000 / (corps.geste || Math.abs(corps.assise.v) > 0.02 ? EN_PROMENADE : IMAGES_PAR_SECONDE)); };
+  function tour() {
+    suivante();
     if (document.hidden || (humeur === "repos" && ++tours % 2)) return;       // deux fois moins d'images pendant la sieste
     const maintenant = performance.now(), dt = Math.min((maintenant - avant) / 1000, 0.1);
     avant = maintenant;
     avancer(dt);
     dessiner();
-  }, 1000 / IMAGES_PAR_SECONDE);
+  }
+  suivante();
 
   return {
     changer(nouvel) { ({ humeur, energie, ecart = 0, assise = false } = nouvel); },
-    /** À quelle hauteur de l'image, depuis le bas (1 : toute l'image). C'est par là que la promenade la pose sur une fenêtre. */
+    /** À quelle hauteur de l'image, depuis le bas (1 : toute l'image). C'est par là que la promenade la pose sur une fenêtre. allure : en images par seconde. */
     reperes() {
       const part = (y) => (y - PIEDS * m.sommet) / repos;
-      return { pieds: part(0), siege: part(siege), prise: part(m.prise + 0.3 * m.paume), tete: part(m.sommet) };
+      return { pieds: part(0), siege: part(siege), prise: part(m.prise + 0.3 * m.paume), tete: part(m.sommet), allure: m.pas.allure * Math.sin(ACTIONS.marche.cap) * m.sommet / repos };
     },
     conduire(geste, sens) { corps.conduire(geste, sens); },
     /** x, y : la souris dans la page, en pixels. */
@@ -144,7 +149,7 @@ export async function creerModele(toile, octets) {
     porter() { corps.porter(true); },
     corps, avancer, dessiner,
     liberer() {
-      clearInterval(boucle);
+      clearTimeout(boucle);
       taille.disconnect();
       const images = [...textures(vrm.scene)].map((x) => x.image);
       VRMUtils.deepDispose(vrm.scene);

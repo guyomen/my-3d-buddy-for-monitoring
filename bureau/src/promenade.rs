@@ -5,8 +5,11 @@
 //! n'importe où sur leur face. (x, y) est le point par lequel il tient à son appui : ses pieds, ou son siège quand il est assis.
 use std::f64::consts::TAU;
 
-const ALLURE: f64 = 0.66; // hauteurs de personnage par seconde ; à changer avec PAS_MARCHE et TEMPS_MARCHE, dans mouvements.js
-const ESCALADE: f64 = 0.45; // idem
+const ESCALADE: f64 = 0.45; // hauteurs de personnage par seconde
+const CAP: f64 = 1.25; // en marchant, de combien il est tourné : le même que dans mouvements.js
+const ARRET: f64 = 0.4; // à quelle distance de la souris il s'arrête, et repart, en hauteurs de personnage
+const DEPART: f64 = 0.6;
+const REGARD: f64 = 0.8; // avant de s'asseoir, il regarde où
 const DUREE_HISSE: f64 = 1.1; // la même que dans mouvements.js
 const PESANTEUR: f64 = 9.0;
 const CHUTE_MAX: f64 = 7.0;
@@ -20,6 +23,8 @@ pub enum Mode {
     Simple,
     /// Il s'assoit sur la fenêtre où on le pose.
     Fenetre,
+    /// Il marche vers la souris.
+    Souris,
     Aventure,
     /// L'aventure, et des bêtises.
     Chipie,
@@ -63,6 +68,25 @@ pub struct Gabarit {
     pub siege: f64,
     pub prise: f64,
     pub taille: f64,
+    /// En marchant, en pixels par seconde. C'est la page qui la calcule, pour que les pieds ne glissent pas.
+    pub allure: f64,
+}
+
+/// Le même que dans squelette.js : la fenêtre et la pose changent ensemble.
+#[derive(Default)]
+struct Ressort {
+    x: f64,
+    v: f64,
+}
+
+impl Ressort {
+    fn pas(&mut self, cible: f64, frequence: f64, dt: f64) {
+        let w = TAU * frequence;
+        for _ in 0..4 {
+            self.v += (w * w * (cible - self.x) - 2.0 * w * self.v) * dt / 4.0;
+            self.x += self.v * dt / 4.0;
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -150,6 +174,11 @@ enum Etat {
     Debout {
         reste: f64,
     },
+    /// Il regarde où il va s'asseoir, puis s'assoit pour `puis` secondes.
+    Regarde {
+        reste: f64,
+        puis: f64,
+    },
     Assis {
         reste: f64,
     },
@@ -197,6 +226,8 @@ pub struct Moment {
     pub retenu: bool,
     /// Personne n'a touché au clavier ni à la souris depuis un moment : une bêtise ne gênera pas une phrase en cours.
     pub personne: bool,
+    /// Où est la souris, de gauche à droite.
+    pub souris: f64,
 }
 
 /// Ce qu'une bêtise fait à une fenêtre. Toujours réparable d'un clic.
@@ -225,9 +256,14 @@ pub struct Promeneur {
     /// Où était l'appui au pas précédent.
     origine: (f64, f64),
     precedent: Option<Id>,
-    /// 0 debout, 1 assis ; le même ressort que dans corps.js, pour que la fenêtre et la pose changent ensemble.
-    assise: f64,
-    vitesse_assise: f64,
+    /// 0 debout, 1 assis ; même fréquence que dans corps.js.
+    assise: Ressort,
+    /// 0 arrêté, 1 à pleine allure ; même fréquence que la marche, dans mouvements.js.
+    elan: Ressort,
+    /// Vers où il est tourné ; même fréquence que dans corps.js. En se tournant, il avance moins vite à l'écran.
+    cap: Ressort,
+    /// Lâché un peu à côté du rebord, il y glisse au lieu d'y sauter.
+    ecart: Ressort,
     sens: i32,
     /// Il vient de s'asseoir : il fait autre chose avant de recommencer.
     repose: bool,
@@ -251,8 +287,10 @@ impl Promeneur {
             appui: None,
             origine: (0.0, 0.0),
             precedent: None,
-            assise: 0.0,
-            vitesse_assise: 0.0,
+            assise: Ressort::default(),
+            elan: Ressort::default(),
+            cap: Ressort::default(),
+            ecart: Ressort::default(),
             sens: 1,
             repose: false,
             prochaine_betise: 30.0,
@@ -273,7 +311,7 @@ impl Promeneur {
         if mode == self.mode {
             return;
         }
-        let promeneur = |m| matches!(m, Mode::Aventure | Mode::Chipie);
+        let promeneur = |m| matches!(m, Mode::Souris | Mode::Aventure | Mode::Chipie);
         if !(promeneur(mode) && promeneur(self.mode)) && self.etat != Etat::Porte {
             // En mode Fenêtre, il cherche tout de suite une fenêtre sous lui ; en promenade, il tombe dessus
             self.etat = if promeneur(mode) { Etat::Chute { vitesse: 0.0 } } else { Etat::Libre };
@@ -292,7 +330,9 @@ impl Promeneur {
         self.actif()
             && (!matches!(self.etat, Etat::Debout { .. } | Etat::Assis { .. })
                 || self.porte_par_l_appui > 0.0
-                || self.vitesse_assise.abs() > 0.01)
+                || self.elan.x > 0.01
+                || self.ecart.x.abs() > 0.5
+                || self.assise.v.abs() > 0.01)
     }
 
     pub fn au_sol(&self) -> bool {
@@ -301,13 +341,14 @@ impl Promeneur {
 
     /// Le haut de sa fenêtre.
     pub fn haut(&self, g: &Gabarit) -> f64 {
-        self.y - (g.pieds + (g.siege - g.pieds) * self.assise)
+        self.y + self.ecart.x - (g.pieds + (g.siege - g.pieds) * self.assise.x)
     }
 
     /// Sa fenêtre est ailleurs que là où on la croyait.
     pub fn placer(&mut self, x: f64, haut: f64, g: &Gabarit) {
         self.x = x;
-        self.y = haut + g.pieds + (g.siege - g.pieds) * self.assise;
+        self.y = haut + g.pieds + (g.siege - g.pieds) * self.assise.x;
+        self.ecart = Ressort::default();
     }
 
     pub fn saisir(&mut self) {
@@ -319,14 +360,15 @@ impl Promeneur {
         self.etat = Etat::Libre;
         match self.mode {
             Mode::Simple => {}
-            Mode::Aventure | Mode::Chipie => self.etat = Etat::Chute { vitesse: 0.0 },
+            Mode::Souris | Mode::Aventure | Mode::Chipie => self.etat = Etat::Chute { vitesse: 0.0 },
             Mode::Fenetre => self.chercher_un_siege(monde, g),
         }
     }
 
     /// Le rebord le plus proche de son siège, entre sa poitrine et un peu sous ses pieds.
     fn chercher_un_siege(&mut self, monde: &Monde, g: &Gabarit) {
-        let pieds = self.haut(g) + g.pieds;
+        let haut = self.haut(g);
+        let pieds = haut + g.pieds;
         let siege = pieds - (g.pieds - g.siege);
         let proche = monde
             .appuis(g.taille)
@@ -335,9 +377,14 @@ impl Promeneur {
             .filter(|a| a.y > pieds - 0.7 * g.taille && a.y < pieds + 0.25 * g.taille)
             .min_by(|a, b| (a.y - siege).abs().total_cmp(&(b.y - siege).abs()));
         if let Some(a) = proche {
-            // Il ne saute pas d'un coup : on part de là où est son siège, et la fenêtre l'amène au rebord
             self.poser(a, monde);
-            self.etat = Etat::Assis { reste: f64::INFINITY };
+            // Posé debout sur le rebord, il regarde avant de s'asseoir ; posé assis, il l'est déjà
+            self.etat = if (a.y - pieds).abs() < (a.y - siege).abs() {
+                Etat::Regarde { reste: REGARD, puis: f64::INFINITY }
+            } else {
+                Etat::Assis { reste: f64::INFINITY }
+            };
+            self.ecart.x = haut - self.haut(g);
         }
     }
 
@@ -357,7 +404,7 @@ impl Promeneur {
     fn atterrir(&mut self, a: Appui, monde: &Monde) {
         self.poser(a, monde);
         self.etat = if self.mode == Mode::Fenetre {
-            Etat::Assis { reste: f64::INFINITY }
+            Etat::Regarde { reste: 0.6 + REGARD, puis: f64::INFINITY } // le temps de se remettre de sa chute
         } else {
             Etat::Debout { reste: self.hasard(0.7, 2.5) }
         };
@@ -366,6 +413,7 @@ impl Promeneur {
     pub fn geste(&self) -> Geste {
         let geste = match self.etat {
             Etat::Marche { .. } => Some("marche"),
+            Etat::Regarde { reste, .. } if reste <= REGARD => Some("vise"),
             Etat::Saut { .. } => Some("saut"),
             Etat::Chute { .. } => Some("chute"),
             Etat::Grimpe { .. } => Some("grimpe"),
@@ -377,10 +425,15 @@ impl Promeneur {
     }
 
     pub fn pas(&mut self, dt: f64, monde: &Monde, g: &Gabarit, moment: Moment) -> Option<Farce> {
-        let cible = if matches!(self.etat, Etat::Assis { .. }) { 1.0 } else { 0.0 };
-        let w = TAU * 1.6;
-        self.vitesse_assise += (w * w * (cible - self.assise) - 2.0 * 0.9 * w * self.vitesse_assise) * dt;
-        self.assise += self.vitesse_assise * dt;
+        self.assise.pas(if matches!(self.etat, Etat::Assis { .. }) { 1.0 } else { 0.0 }, 0.7, dt);
+        self.ecart.pas(0.0, 1.2, dt);
+        match self.etat {
+            Etat::Marche { .. } => self.elan.pas(1.0, 3.0, dt),
+            Etat::Debout { .. } => self.elan.pas(0.0, 3.0, dt),
+            _ => self.elan = Ressort::default(),
+        }
+        let cap = if matches!(self.etat, Etat::Marche { .. }) { CAP * f64::from(self.sens) } else { 0.0 };
+        self.cap.pas(cap, 1.8, dt);
         if self.mode == Mode::Simple || monde.ecrans.is_empty() || g.taille < 1.0 {
             return None;
         }
@@ -390,14 +443,30 @@ impl Promeneur {
         self.suivre_l_appui(monde, &appuis);
         let point = |c: Cible| monde.origine(c.id).map(|(x, y)| (x + c.dx, y));
         let prise = g.pieds - g.prise; // des pieds aux mains, quand il est suspendu
+        // Vers la droite si c'est positif : pendant un demi-tour, il finit d'abord son mouvement
+        let avance = g.allure * self.elan.x.max(0.0) * self.cap.x.sin() / CAP.sin() * dt;
         match self.etat {
             Etat::Libre | Etat::Porte => {}
             Etat::Debout { reste } => {
+                // Il finit son dernier pas
+                if let Some(a) = self.appui.and_then(|id| self.sur(&appuis, id, self.x, 2.0)) {
+                    self.x = (self.x + avance).clamp(a.gauche, a.droite);
+                }
                 let presse = if moment.sieste { 4.0 } else { 1.0 };
                 self.etat = Etat::Debout { reste: reste - dt * presse };
-                if reste <= 0.0 && !moment.grave && !moment.retenu {
+                if self.mode == Mode::Souris {
+                    if let (true, Some((vers, puis))) =
+                        (reste <= 0.0, self.vers_la_souris(monde, &appuis, g, moment.souris, DEPART))
+                    {
+                        self.etat = Etat::Marche { vers, puis };
+                    }
+                } else if reste <= 0.0 && !moment.grave && !moment.retenu {
                     self.decider(monde, &appuis, g, moment);
                 }
+            }
+            Etat::Regarde { reste, puis } => {
+                let etat = Etat::Regarde { reste: reste - dt, puis };
+                self.etat = if reste > 0.0 { etat } else { Etat::Assis { reste: puis } };
             }
             Etat::Assis { reste } => {
                 let attend = moment.sieste || moment.grave || moment.retenu;
@@ -407,16 +476,26 @@ impl Promeneur {
                 }
             }
             Etat::Marche { vers, puis } => {
-                let avance = ALLURE * g.taille * dt;
-                if moment.grave || moment.retenu {
+                let suit = self.mode == Mode::Souris;
+                let (vers, puis) = match suit.then(|| self.vers_la_souris(monde, &appuis, g, moment.souris, ARRET)) {
+                    Some(None) => (self.x, Puis::Rien),
+                    Some(Some(voyage)) => voyage,
+                    None => (vers, puis),
+                };
+                self.etat = Etat::Marche { vers, puis };
+                let reste = vers - self.x;
+                if !suit && (moment.grave || moment.retenu) {
                     self.etat = Etat::Debout { reste: 1.5 };
-                } else if (vers - self.x).abs() > avance {
-                    self.sens = if vers > self.x { 1 } else { -1 };
-                    self.x += avance * f64::from(self.sens);
+                } else if reste.abs() > (g.allure * dt).max(1.0) {
+                    self.sens = if reste > 0.0 { 1 } else { -1 };
+                    self.x = (self.x + avance).clamp(self.x.min(vers) - 0.2 * g.taille, self.x.max(vers));
+                } else if puis == Puis::Rien {
+                    self.x += avance; // il ralentit en finissant son pas
+                    self.etat = Etat::Debout { reste: if suit { 0.2 } else { self.hasard(2.0, 8.0) } };
                 } else {
                     self.x = vers;
                     match puis {
-                        Puis::Rien => self.etat = Etat::Debout { reste: self.hasard(2.0, 8.0) },
+                        Puis::Rien => {}
                         Puis::Sauter(c) => self.sauter(monde, c, g),
                         // La fenêtre a pu bouger pendant qu'il marchait
                         Puis::Grimper(cible) => {
@@ -484,7 +563,10 @@ impl Promeneur {
 
     /// Une fenêtre qui bouge emporte ce qui est dessus ; fermée, réduite ou recouverte, elle le laisse tomber.
     fn suivre_l_appui(&mut self, monde: &Monde, appuis: &[Appui]) {
-        if !matches!(self.etat, Etat::Debout { .. } | Etat::Assis { .. } | Etat::Marche { .. } | Etat::Betise { .. }) {
+        if !matches!(
+            self.etat,
+            Etat::Debout { .. } | Etat::Regarde { .. } | Etat::Assis { .. } | Etat::Marche { .. } | Etat::Betise { .. }
+        ) {
             return;
         }
         let Some(id) = self.appui else {
@@ -542,7 +624,7 @@ impl Promeneur {
     fn decider(&mut self, monde: &Monde, appuis: &[Appui], g: &Gabarit, moment: Moment) {
         let Some(ici) = self.appui.and_then(|id| self.sur(appuis, id, self.x, 2.0)) else { return };
         if moment.sieste {
-            self.etat = Etat::Assis { reste: 10.0 };
+            self.etat = Etat::Regarde { reste: REGARD, puis: 10.0 };
             return;
         }
         if self.mode == Mode::Chipie && self.prochaine_betise <= 0.0 && moment.personne && self.tenter_une_betise(monde)
@@ -553,7 +635,7 @@ impl Promeneur {
         // La barre des tâches est son banc préféré
         if !std::mem::take(&mut self.repose) && envie < if self.au_sol() { 0.4 } else { 0.22 } {
             self.repose = true;
-            self.etat = Etat::Assis { reste: self.hasard(12.0, 45.0) };
+            self.etat = Etat::Regarde { reste: REGARD, puis: self.hasard(12.0, 45.0) };
         } else if let (true, Some((depart, puis))) = (envie < 0.85, self.choisir_un_voyage(monde, appuis, ici, g)) {
             self.etat = Etat::Marche { vers: depart, puis };
         } else {
@@ -561,6 +643,35 @@ impl Promeneur {
             let vers = self.hasard(a.max(self.x - 4.0 * g.taille), b.min(self.x + 4.0 * g.taille));
             self.etat = Etat::Marche { vers, puis: Puis::Rien };
         }
+    }
+
+    /// Où aller pour être à côté de la souris ; rien s'il y est déjà. Il quitte sa fenêtre, ou change d'écran, en sautant.
+    fn vers_la_souris(
+        &self,
+        monde: &Monde,
+        appuis: &[Appui],
+        g: &Gabarit,
+        souris: f64,
+        distance: f64,
+    ) -> Option<(f64, Puis)> {
+        let ici = self.sur(appuis, self.appui?, self.x, 2.0)?;
+        let ((a, b), cote) = (marges(&ici, g), (souris - self.x).signum());
+        if (souris - self.x).abs() <= distance * g.taille {
+            return None;
+        }
+        let vers = souris - cote * ARRET * g.taille;
+        let bord = vers.clamp(a, b);
+        let sol = appuis.iter().find(|s| matches!(s.id, Id::Sol(_)) && s.gauche <= souris && souris <= s.droite);
+        if let (true, Some(sol)) = ((vers - bord).abs() > 0.2 * g.taille, sol.filter(|s| s.id != ici.id)) {
+            let (c, d) = marges(sol, g);
+            let arrivee = (bord + cote * 0.6 * g.taille).clamp(c, d);
+            let (trou, monte) = ((arrivee - bord).abs() / g.taille, (ici.y - sol.y) / g.taille);
+            if monte <= HAUTEUR_ACCROCHE && trou <= PORTEE + (-monte).max(0.0) * 0.4 {
+                return Some((bord, Puis::Sauter(Cible { id: sol.id, dx: arrivee - monde.origine(sol.id)?.0 })));
+            }
+        }
+        // Au bout de son appui, il attend
+        ((bord - self.x).abs() > 0.1 * g.taille).then_some((bord, Puis::Rien))
     }
 
     /// D'où partir, et comment : un appui à portée de saut, ou une fenêtre à escalader.
@@ -690,7 +801,7 @@ fn marges(a: &Appui, g: &Gabarit) -> (f64, f64) {
 mod tests {
     use super::*;
 
-    const G: Gabarit = Gabarit { pieds: 350.0, siege: 260.0, prise: 170.0, taille: 180.0 };
+    const G: Gabarit = Gabarit { pieds: 350.0, siege: 260.0, prise: 170.0, taille: 180.0, allure: 90.0 };
     const DT: f64 = 1.0 / 60.0;
 
     fn cadre(gauche: f64, haut: f64, droite: f64, bas: f64) -> Cadre {
@@ -751,7 +862,9 @@ mod tests {
         let mut p = promeneur(Mode::Fenetre, 700.0, 470.0);
         assert!(!p.actif()); // là où elle était, tant qu'on ne la pose pas
         p.saisir();
+        let haut = p.haut(&G);
         p.lacher(&monde, &G);
+        assert!(p.geste().assise && p.haut(&G) == haut); // sans sauter d'un coup jusqu'au rebord
         passer(&mut p, &monde, 2.0);
         assert!(p.geste().assise && (p.haut(&G) - (400.0 - G.siege)).abs() < 1.0);
         monde.fenetres[0].cadre = cadre(600.0, 450.0, 1200.0, 850.0);
@@ -759,7 +872,7 @@ mod tests {
         assert_eq!((p.x, p.y), (800.0, 450.0));
         // Réduite ou fermée : elle tombe, et s'assoit sur la barre des tâches
         monde.fenetres.clear();
-        passer(&mut p, &monde, 3.0);
+        passer(&mut p, &monde, 4.0);
         assert!(p.geste().assise && p.au_sol() && p.y == 1032.0);
         // Posée dans le vide, elle y reste, comme en mode simple
         p.saisir();
@@ -767,6 +880,66 @@ mod tests {
         p.lacher(&monde, &G);
         passer(&mut p, &monde, 3.0);
         assert!(!p.actif() && !p.geste().assise);
+    }
+
+    #[test]
+    fn elle_regarde_avant_de_s_asseoir() {
+        let monde = bureau(vec![fenetre(1, cadre(500.0, 400.0, 1100.0, 800.0))]);
+        let mut p = promeneur(Mode::Fenetre, 700.0, 420.0); // debout, juste sur le rebord
+        p.lacher(&monde, &G);
+        passer(&mut p, &monde, 0.5);
+        assert_eq!(p.geste(), Geste { geste: Some("vise"), sens: 1, assise: false });
+        passer(&mut p, &monde, 0.5);
+        assert!(p.geste().assise && p.assise.x < 0.5); // elle descend, sans se laisser tomber
+        passer(&mut p, &monde, 1.5);
+        assert!(p.assise.x > 0.95);
+    }
+
+    #[test]
+    fn elle_part_et_s_arrete_en_douceur() {
+        let monde = bureau(vec![]);
+        let mut p = promeneur(Mode::Aventure, 300.0, 1032.0);
+        passer(&mut p, &monde, 0.1);
+        p.etat = Etat::Marche { vers: 600.0, puis: Puis::Rien };
+        let (mut avant, mut vitesses) = (p.x, vec![]);
+        for _ in 0..300 {
+            p.pas(DT, &monde, &G, Moment::default());
+            vitesses.push((p.x - avant) / DT);
+            avant = p.x;
+        }
+        let plus_vite = vitesses.iter().copied().fold(0.0, f64::max);
+        assert!((plus_vite - G.allure).abs() < 1.0, "{plus_vite}");
+        let brusque = vitesses.windows(2).map(|v| (v[1] - v[0]).abs()).fold(0.0, f64::max);
+        assert!(brusque < 0.2 * G.allure && vitesses[299] < 1.0, "{brusque}");
+    }
+
+    #[test]
+    fn elle_suit_la_souris() {
+        let monde = bureau(vec![fenetre(1, cadre(500.0, 700.0, 1100.0, 900.0))]);
+        let mut p = promeneur(Mode::Souris, 700.0, 690.0);
+        let aller = |p: &mut Promeneur, souris: f64, secondes: f64| {
+            let (mut avant, mut brusque) = (p.x, 0.0f64);
+            for _ in 0..(secondes / DT) as usize {
+                p.pas(DT, &monde, &G, Moment { souris, grave: true, ..Moment::default() });
+                if p.geste().geste != Some("saut") {
+                    brusque = brusque.max((p.x - avant).abs());
+                }
+                avant = p.x;
+            }
+            assert!(brusque < 1.2 * G.allure * DT, "{brusque}");
+            (p.x - souris).abs()
+        };
+        aller(&mut p, 700.0, 1.0);
+        assert_eq!(p.appui, Some(Id::Fenetre(1)));
+        // À côté de la souris, puis de l'autre côté : demi-tour
+        assert!(aller(&mut p, 1000.0, 6.0) < 0.6 * G.taille && p.x < 1000.0 && p.sens == 1);
+        assert!(aller(&mut p, 600.0, 6.0) < 0.6 * G.taille && p.x > 600.0 && p.sens == -1);
+        assert_eq!(p.geste().geste, None);
+        // La souris sort de la fenêtre : elle saute en bas pour la rejoindre
+        assert!(aller(&mut p, 1700.0, 20.0) < 0.6 * G.taille && p.au_sol());
+        // Au bout de l'écran, elle ne sort pas
+        aller(&mut p, 5000.0, 10.0);
+        assert!(p.x <= 1920.0 && p.geste().geste.is_none());
     }
 
     #[test]
@@ -802,7 +975,7 @@ mod tests {
         for _ in 0..60 * 120 {
             p.pas(DT, &monde, &G, Moment { grave: true, ..Moment::default() });
         }
-        assert_eq!(p.x, x);
+        assert!((p.x - x).abs() < 0.2 * G.taille); // le temps de finir son pas
         for _ in 0..60 * 120 {
             p.pas(DT, &monde, &G, Moment { sieste: true, ..Moment::default() });
         }
@@ -843,7 +1016,7 @@ mod tests {
                 assert!(immobile < 120.0, "graine {graine}, tour {tour} : coincée, {:?}", p.etat);
                 gestes.insert(p.geste().geste);
             }
-            assert_eq!(gestes.len(), 7, "{gestes:?}"); // tout ce qu'elle sait faire, et rien
+            assert_eq!(gestes.len(), 8, "{gestes:?}"); // tout ce qu'elle sait faire, et rien
         }
     }
 
