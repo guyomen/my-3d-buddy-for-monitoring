@@ -148,6 +148,7 @@ Clic droit, *Modèle 3D*. Les dessins, eux, restent où on les met.
 - **Tête** : on ne voit que sa tête et ses épaules. Il s'accoude à la barre des tâches, une main qui pend devant, et ne joue que
   ses expressions. À la souris, il glisse le long de la barre, sans la quitter.
 - **Sur fenêtre** : posez-le sur le bord d'une fenêtre, ou sur la barre des tâches. Il s'y assoit, et la suit quand elle bouge.
+  Son dos et ses cheveux passent derrière, ses jambes pendent devant.
 - **Suis-moi** : il marche vers la souris et s'arrête à côté.
 - **Aventure** : il se promène, saute d'une fenêtre à l'autre, les escalade, et s'assoit quand l'envie lui prend.
 - **Chipie** : l'aventure, plus une bêtise de temps en temps. Il réduit la fenêtre où il se tient, la secoue ou surfe dessus.

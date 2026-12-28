@@ -10,6 +10,7 @@ import { Ressort, hasard, v3 } from "./squelette.js";
 const IMAGES_PAR_SECONDE = 25, EN_PROMENADE = 60, TEXTURE_MAX = 512, CHAMP = 24;
 const DEBORD = 1.2;                            // la toile dépasse l'image vers le haut, pour les bras levés ; la même que dans les feuilles de style
 const PIEDS = -0.05;                           // le bas de l'image, sous les pieds, en hauteurs de personnage
+const RECUL = 0.35;                            // assise : de combien la limite entre devant et derrière recule en descendant
 const DEMI_CHAMP = Math.tan(THREE.MathUtils.degToRad(CHAMP / 2));
 
 function textures(racine) {
@@ -63,13 +64,14 @@ export async function creerModele(toile, octets) {
   const souris = { x: 0, y: 0, t: -100, k: new Ressort(0, 1.1, 1), vue: v3(0, 0, 0) };
   const siege = m.cuisse.y - m.epaisseur;
   const coudes = ["leftLowerArm", "rightLowerArm"].map((nom) => vrm.humanoid.getRawBoneNode(nom)), ici = v3(0, 0, 0);
-  // Accoudée : au-dessus du bord de la barre des tâches, on voit tout ; au-dessous, seulement ce qui passe devant
-  const bord = accoudoir(m), dessus = new THREE.Plane(), devant = new THREE.Plane(v3(0, 0, 1));
+  // Accoudée à la barre des tâches, ou assise sur une fenêtre : au-dessus du bord, on voit tout ; au-dessous, seulement ce qui passe
+  // devant
+  const bord = accoudoir(m), dessus = new THREE.Plane(v3(0, 1, 0), 0), devant = new THREE.Plane(v3(0, 0, 1), 0);
   const EPAISSEUR = 0.02 * m.B;                                // de l'os du coude à la barre
   bord.y -= EPAISSEUR;
   let ventre = 0;                                              // devant lui, il n'y a que les bras
   for (let y = bord.y - 1.3 * m.paume - 0.1 * m.B; y < bord.y; y += m.sommet / 80) ventre = Math.max(ventre, m.relief(y));
-  devant.constant = -Math.max(bord.z - 0.12 * m.B, ventre + 0.12 * m.B);
+  const DEVANT_LA_BARRE = Math.max(bord.z - 0.12 * m.B, ventre + 0.12 * m.B);
   let bas = PIEDS * m.sommet, debord = DEBORD, tete = false;
   let humeur = "tranquille", energie = 0, ecart = 0, assise = false, t = 0, cote = 1;
 
@@ -87,6 +89,23 @@ export async function creerModele(toile, octets) {
   }
   /** Où est le bord de la barre dans l'image, de -1 en bas à 1 en haut. */
   const hauteurDuBord = () => (bord.y - bas - cote / 2) / ((cote / 2 / DEMI_CHAMP - bord.z) * DEMI_CHAMP);
+  /** Coupe à cette hauteur de l'image, de -1 en bas à 1 en haut. */
+  function couper(hauteur) {
+    const vers = v3(0, hauteur * DEMI_CHAMP, -1).applyQuaternion(camera.quaternion);
+    dessus.normal.set(0, -vers.z, vers.y).normalize();          // le plan qui passe par la caméra et par le bord
+    dessus.constant = -dessus.normal.dot(camera.position);
+  }
+  /** Assise, ce qui est derrière ses cuisses passe derrière la fenêtre. Le bord monte de ses pieds à son siège pendant qu'elle s'assoit. */
+  function couperSousLeSiege() {
+    if (tete) return;
+    const k = THREE.MathUtils.clamp(corps.assise.x, 0, 1);
+    couper(2 * (siege * k - bas) / cote - 1);
+    if (k < 0.01) { devant.constant = 1000; return; }           // debout, tout se voit
+    // La limite est au bout de ses cuisses, tournée comme elle. Vers les pieds, elle recule : une jambe qui se balance reste devant
+    devant.normal.set(Math.sin(corps.angle), -RECUL, Math.cos(corps.angle));
+    devant.constant = RECUL * siege - m.cuisse.z - THREE.MathUtils.lerp(-1.2, 0.7, k) * m.J1;
+    devant.normalize();
+  }
   /** La caméra suit les coudes : ils restent posés sur la barre pendant qu'elle respire. */
   function suivreLesCoudes() {
     if (!tete) return;
@@ -94,8 +113,16 @@ export async function creerModele(toile, octets) {
     const d = camera.position.z, pente = hauteurDuBord() * DEMI_CHAMP;
     camera.position.y = Math.min(...coudes.map((os) => { os.getWorldPosition(ici); return ici.y - EPAISSEUR - pente * (d - ici.z); }));
     camera.updateMatrixWorld();
-    dessus.normal.set(0, 1, pente).normalize();                // le plan qui passe par la caméra et par le bord
-    dessus.constant = -dessus.normal.dot(camera.position);
+    couper(hauteurDuBord());
+    devant.normal.set(0, 0, 1);
+    devant.constant = -DEVANT_LA_BARRE;
+  }
+  /** En mode Tête, seuls ses bras passent devant : ni son buste, ni ses cheveux. */
+  function choisirLesCoupes() {
+    const bras = new Set([...m.bras].flatMap((o) => o.material));
+    vrm.scene.traverse((o) => {
+      for (const x of [o.material ?? []].flat()) Object.assign(x, { clippingPlanes: tete && !bras.has(x) ? [dessus] : [dessus, devant], clipIntersection: true });
+    });
   }
   /** Où portent ses yeux : vers vous, vers la souris si elle bouge, ou là où le mouvement en cours les envoie. */
   function regarder(dt) {
@@ -117,6 +144,7 @@ export async function creerModele(toile, octets) {
     t += dt;
     corps.avancer(dt, { humeur, energie, ecart, assise, accoudee: tete, reduit: reduit.matches, regard: regarder(dt) });
     suivreLesCoudes();
+    couperSousLeSiege();
   }
   const dessiner = () => rendu.render(scene, camera);
   function tailler() {
@@ -128,6 +156,8 @@ export async function creerModele(toile, octets) {
     dessiner();
   }
 
+  rendu.localClippingEnabled = true;
+  choisirLesCoupes();
   cadrer(1, 1);                                              // son regard en a besoin ; la vraie taille vient avec tailler()
   corps.avancer(1 / 60, { humeur, energie, ecart, reduit: true, regard: { x: 0, y: 0 } });
   vrm.springBoneManager?.reset();
@@ -154,11 +184,7 @@ export async function creerModele(toile, octets) {
       const avant = tete;
       ({ humeur, energie, ecart = 0, assise = false, tete = false } = nouvel);
       if (tete === avant) return;
-      rendu.localClippingEnabled = tete;
-      const devantLaBarre = new Set([...m.bras].flatMap((o) => o.material));
-      vrm.scene.traverse((o) => {
-        for (const x of [o.material ?? []].flat()) Object.assign(x, { clippingPlanes: !tete ? null : devantLaBarre.has(x) ? [dessus, devant] : [dessus], clipIntersection: tete });
-      });
+      choisirLesCoupes();
       for (let i = 0; i < 90; i++) avancer(1 / 30);          // la pose est prise tout de suite, sans qu'on voie ses bras traverser la barre
       tailler();
     },
