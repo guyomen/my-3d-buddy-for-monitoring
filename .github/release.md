@@ -2,13 +2,14 @@ Un petit personnage flotte sur votre bureau et surveille le PC : températures, 
 
 ### Nouveau
 
-- **Dans un terminal**, `vigie.exe --version` donne la version installée, et `vigie.exe --help` tout ce qu'on peut lui demander.
-- **Le projet passe sous licence MIT** : tout reste permis, en gardant le nom de l'auteur.
+- **Une seule commande pour la faire parler et jouer** : `vigie.exe --action danser "Bravo !"`, ou `--action dire "Bravo !"` pour le texte seul. Elle remplace `--dire`, qui n'existe plus : changez-la dans vos scripts.
+- **Dans un terminal**, `vigie.exe --help` donne tout ce qu'on peut lui demander, avec chaque action, et `vigie.exe --version` la version installée.
+- **Le projet est sous licence MIT** : tout reste permis, en gardant le nom de l'auteur.
 
 Et depuis la 1.1.0 :
 
 - **Elle vous parle** : des minuteurs (clic droit, *Minuteur*), le bilan de vos parties en plein écran, un rappel de pause si vous voulez, et un mot quand une nouvelle version sort.
-- **D'autres programmes peuvent la faire parler et jouer** : `vigie.exe --action danser --dire "La compilation est finie"`. Quinze actions pour les modèles 3D, de *danser* à *réprimander* : [la liste](https://github.com/guyomen/my-3d-buddy-for-monitoring#depuis-un-autre-programme).
+- **D'autres programmes peuvent la faire parler et jouer** : `vigie.exe --action danser "La compilation est finie"`. Quinze actions pour les modèles 3D, de *danser* à *réprimander* : [la liste](https://github.com/guyomen/my-3d-buddy-for-monitoring#depuis-un-autre-programme).
 - **Une fenêtre des réglages** : clic droit, *Réglages…*. Les seuils, la LED et les annonces changent sans relancer la vigie.
 - **Caressez-la** par quelques allers-retours de la souris, même pendant sa sieste. En promenade, vous pouvez aussi la lancer : elle rebondit.
 - **La lueur des modèles 3D se désactive**, dans *Modèle 3D*, et le menu est mieux rangé.
