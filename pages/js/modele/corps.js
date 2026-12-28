@@ -187,12 +187,15 @@ export class Corps {
       const actif = c.t < c.duree ? 1 : 0, r = immobile();
       c.t += dt;
       c.phase += dt * (HUMEURS[this.humeur].fond.includes(c.nom) ? rythme : 1) * (etat.reduit ? 0.4 : 1);
-      c.k = c.corps.pas(actif, dt); c.kb = c.bras.pas(actif, dt); c.ka = c.avant.pas(actif, dt); c.km = c.main.pas(actif, dt);
+      // Accoudée, un bras va droit d'une pose à l'autre : sinon, entre les deux, il retomberait le long du corps
+      const tenu = this.accoudee && c.def.accoudee ? 1 : actif;
+      c.k = c.corps.pas(actif, dt); c.kb = c.bras.pas(tenu, dt); c.ka = c.avant.pas(tenu, dt); c.km = c.main.pas(tenu, dt);
       c.def.corps?.(c.phase, r, m);
       ajouter(s, r, c.k * (etat.reduit ? 0.5 : 1), c.miroir);
       c.pirouette = r.tour > 0 && r.tour < TAU;
     }
-    this.couches = this.couches.filter((c) => c === this.action || c.pirouette || Math.max(...[c.k, c.kb, c.ka, c.km].map(Math.abs)) > 0.004);
+    const n = this.action, arrivee = this.accoudee && Math.min(n.kb, n.ka, n.km) > 0.998 && n.t > 1;
+    this.couches = this.couches.filter((c) => c === n || c.pirouette || (!arrivee || Math.abs(c.k) > 0.004) && Math.max(...[c.k, c.kb, c.ka, c.km].map(Math.abs)) > 0.004);
     if (etat.reduit) s.saut = 0;
     // Accoudée, ses coudes ne glissent pas sur la barre : tout le corps est tranquille
     if (this.accoudee) { for (const n of ["saut", "pli", "appui", "lacet", "tour"]) s[n] = 0; s.buste.y *= 0.3; s.buste.z *= 0.3; }

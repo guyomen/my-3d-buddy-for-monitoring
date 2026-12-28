@@ -65,7 +65,7 @@ export async function creerModele(toile, octets) {
   const coudes = ["leftLowerArm", "rightLowerArm"].map((nom) => vrm.humanoid.getRawBoneNode(nom)), ici = v3(0, 0, 0);
   // Accoudée : au-dessus du bord de la barre des tâches, on voit tout ; au-dessous, seulement ce qui passe devant
   const bord = accoudoir(m), dessus = new THREE.Plane(), devant = new THREE.Plane(v3(0, 0, 1));
-  const EPAISSEUR = 0.07 * m.B;                                // de l'os du coude à la barre
+  const EPAISSEUR = 0.02 * m.B;                                // de l'os du coude à la barre
   bord.y -= EPAISSEUR;
   let ventre = 0;                                              // devant lui, il n'y a que les bras
   for (let y = bord.y - 1.3 * m.paume - 0.1 * m.B; y < bord.y; y += m.sommet / 80) ventre = Math.max(ventre, m.relief(y));
@@ -92,7 +92,7 @@ export async function creerModele(toile, octets) {
     if (!tete) return;
     // Aucun coude ne flotte : celui qu'on voit le plus haut est au bord, même s'il est plus loin que l'autre
     const d = camera.position.z, pente = hauteurDuBord() * DEMI_CHAMP;
-    camera.position.y = Math.max(...coudes.map((os) => { os.getWorldPosition(ici); return ici.y - EPAISSEUR - pente * (d - ici.z); }));
+    camera.position.y = Math.min(...coudes.map((os) => { os.getWorldPosition(ici); return ici.y - EPAISSEUR - pente * (d - ici.z); }));
     camera.updateMatrixWorld();
     dessus.normal.set(0, 1, pente).normalize();                // le plan qui passe par la caméra et par le bord
     dessus.constant = -dessus.normal.dot(camera.position);
@@ -159,6 +159,7 @@ export async function creerModele(toile, octets) {
       vrm.scene.traverse((o) => {
         for (const x of [o.material ?? []].flat()) Object.assign(x, { clippingPlanes: !tete ? null : devantLaBarre.has(x) ? [dessus, devant] : [dessus], clipIntersection: tete });
       });
+      for (let i = 0; i < 90; i++) avancer(1 / 30);          // la pose est prise tout de suite, sans qu'on voie ses bras traverser la barre
       tailler();
     },
     /** À quelle hauteur de l'image, depuis le bas (1 : toute la toile). C'est par là que la promenade la pose sur une fenêtre. allure : en toiles par seconde. */
