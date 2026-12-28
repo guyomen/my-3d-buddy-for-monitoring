@@ -49,7 +49,7 @@ export const POSES = {
   },
   // --- assise : les mains sur le bord du siège, ou sur les cuisses
   bord(m) {
-    const y = m.cuisse.y - m.epaisseur + 0.1 * m.B;
+    const y = m.siege + 0.1 * m.B;
     return { main: v3(Math.max(m.largeur(m.cuisse.y), m.cuisse.x * 2) + 0.1 * m.B, y, m.cuisse.z + 0.12 * m.B), coude: v3(0.6, 0, -1), doigts: v3(0.25, -0.35, 1), paume: v3(0, -1, -0.3), forme: "souple" };
   },
   // La main cherche le bord, avant de s'asseoir

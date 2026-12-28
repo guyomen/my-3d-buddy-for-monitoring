@@ -62,11 +62,11 @@ export async function creerModele(toile, octets) {
   const reduit = matchMedia("(prefers-reduced-motion: reduce)"), suivi = new Ressort(0, 0.9, 1);
   const visage = v3(0, m.oeil.y, m.faceZ), saccade = { x: 0, y: 0, prochaine: 1 }, ailleurs = v3(0, 0, 1);
   const souris = { x: 0, y: 0, t: -100, k: new Ressort(0, 1.1, 1), vue: v3(0, 0, 0) };
-  const siege = m.cuisse.y - m.epaisseur;
   const coudes = ["leftLowerArm", "rightLowerArm"].map((nom) => vrm.humanoid.getRawBoneNode(nom)), ici = v3(0, 0, 0);
   // Accoudée à la barre des tâches, ou assise sur une fenêtre : au-dessus du bord, on voit tout ; au-dessous, seulement ce qui passe
   // devant
   const bord = accoudoir(m), dessus = new THREE.Plane(v3(0, 1, 0), 0), devant = new THREE.Plane(v3(0, 0, 1), 0);
+  const cuisses = new THREE.Plane(v3(0, 1, 0), 0.01 * m.J1 - m.siege);      // assise, ses cuisses sont au-dessus : jamais coupées
   const EPAISSEUR = 0.02 * m.B;                                // de l'os du coude à la barre
   bord.y -= EPAISSEUR;
   let ventre = 0;                                              // devant lui, il n'y a que les bras
@@ -89,6 +89,11 @@ export async function creerModele(toile, octets) {
   }
   /** Où est le bord de la barre dans l'image, de -1 en bas à 1 en haut. */
   const hauteurDuBord = () => (bord.y - bas - cote / 2) / ((cote / 2 / DEMI_CHAMP - bord.z) * DEMI_CHAMP);
+  /** À quelle hauteur de l'image est le bord où elle s'assoit, de 0 en bas à 1 en haut : ses cuisses y sont posées par le milieu. */
+  function hauteurDuSiege() {
+    ici.set(0, m.siege, m.cuisse.z + 0.35 * m.J1).applyMatrix4(camera.matrixWorldInverse);
+    return (1 - ici.y / ici.z / DEMI_CHAMP) / 2;
+  }
   /** Coupe à cette hauteur de l'image, de -1 en bas à 1 en haut. */
   function couper(hauteur) {
     const vers = v3(0, hauteur * DEMI_CHAMP, -1).applyQuaternion(camera.quaternion);
@@ -99,11 +104,11 @@ export async function creerModele(toile, octets) {
   function couperSousLeSiege() {
     if (tete) return;
     const k = THREE.MathUtils.clamp(corps.assise.x, 0, 1);
-    couper(2 * (siege * k - bas) / cote - 1);
+    couper(2 * THREE.MathUtils.lerp(-bas / cote, hauteurDuSiege(), k) - 1);
     if (k < 0.01) { devant.constant = 1000; return; }           // debout, tout se voit
     // La limite est au bout de ses cuisses, tournée comme elle. Vers les pieds, elle recule : une jambe qui se balance reste devant
     devant.normal.set(Math.sin(corps.angle), -RECUL, Math.cos(corps.angle));
-    devant.constant = RECUL * siege - m.cuisse.z - THREE.MathUtils.lerp(-1.2, 0.7, k) * m.J1;
+    devant.constant = RECUL * m.siege - m.cuisse.z - THREE.MathUtils.lerp(-1.2, 0.7, k) * m.J1;
     devant.normalize();
   }
   /** La caméra suit les coudes : ils restent posés sur la barre pendant qu'elle respire. */
@@ -121,7 +126,7 @@ export async function creerModele(toile, octets) {
   function choisirLesCoupes() {
     const bras = new Set([...m.bras].flatMap((o) => o.material));
     vrm.scene.traverse((o) => {
-      for (const x of [o.material ?? []].flat()) Object.assign(x, { clippingPlanes: tete && !bras.has(x) ? [dessus] : [dessus, devant], clipIntersection: true });
+      for (const x of [o.material ?? []].flat()) Object.assign(x, { clippingPlanes: !tete ? [dessus, devant, cuisses] : bras.has(x) ? [dessus, devant] : [dessus], clipIntersection: true });
     });
   }
   /** Où portent ses yeux : vers vous, vers la souris si elle bouge, ou là où le mouvement en cours les envoie. */
@@ -192,7 +197,7 @@ export async function creerModele(toile, octets) {
     reperes() {
       if (tete) { const pieds = (1 + hauteurDuBord()) / 2; return { pieds, siege: pieds, prise: 1, tete: 0.92, allure: 0 }; }      // posée par les coudes
       const toute = cote * debord, part = (y) => (y - bas) / toute;
-      return { pieds: part(0), siege: part(siege), prise: part(m.prise + 0.3 * m.paume), tete: part(m.sommet), allure: m.pas.allure * Math.sin(ACTIONS.marche.cap) * m.sommet / toute };
+      return { pieds: part(0), siege: hauteurDuSiege() / debord, prise: part(m.prise + 0.3 * m.paume), tete: part(m.sommet), allure: m.pas.allure * Math.sin(ACTIONS.marche.cap) * m.sommet / toute };
     },
     conduire(geste, sens) { corps.conduire(geste, sens); },
     /** x, y : la souris dans la page, en pixels. */

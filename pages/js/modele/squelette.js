@@ -151,7 +151,7 @@ export function mesurer(vrm) {
   const largeur = new Float32Array(N), avancee = new Float32Array(N).fill(-1), relief = new Float32Array(N).fill(-1);
   const visage = [], cheveuxHaut = [];
   let sommet = 0, manche = 0;
-  const osCuisse = h.getRawBoneNode('leftUpperLeg'), dessous = [], osPied = ['leftFoot', 'leftToes'].map((n) => h.getRawBoneNode(n)), semelle = [];
+  const osCuisse = h.getRawBoneNode('leftUpperLeg'), dessous = [], tranches = [[], [], [], []], osPied = ['leftFoot', 'leftToes'].map((n) => h.getRawBoneNode(n)), semelle = [];
   const p = new V3(), si = new THREE.Vector4(), sw = new THREE.Vector4();
   vrm.scene.traverse((o) => {
     if (!o.isMesh || !o.geometry.attributes.position) return;
@@ -164,7 +164,10 @@ export function mesurer(vrm) {
         si.fromBufferAttribute(g.skinIndex, i); sw.fromBufferAttribute(g.skinWeight, i);
         os = sw.x >= sw.y && sw.x >= sw.z && sw.x >= sw.w ? si.x : sw.y >= sw.z && sw.y >= sw.w ? si.y : sw.z >= sw.w ? si.z : si.w;
         r = regions[os];
-        if (o.skeleton.bones[os] === osCuisse) dessous.push(cuisse.z - p.z);
+        if (o.skeleton.bones[os] === osCuisse) {
+          dessous.push(cuisse.z - p.z);
+          tranches[Math.floor((cuisse.y - p.y) / m.J1 * 5)]?.push(cuisse.z - p.z);       // sans le genou, qui se plie
+        }
         if (osPied.includes(o.skeleton.bones[os]) && p.y < cheville.y * 0.7) semelle.push(p.z - cheville.z);
       }
       if (r === 'bras') m.bras.add(o); else relief[tranche(p.y)] = Math.max(relief[tranche(p.y)], p.z);
@@ -192,6 +195,10 @@ export function mesurer(vrm) {
   m.sommet = sommet || tete.y * 1.3;
   // Assise, l'arrière de la cuisse devient le dessous : c'est lui qui touche le siège
   m.epaisseur = clamp(dessous.sort((a, q) => a - q)[Math.floor(dessous.length * 0.9)] ?? 0, m.J1 * 0.12, m.J1 * 0.6);
+
+  // Le siège : là où la cuisse est la plus épaisse, sinon elle s'enfonce dans le bord. Assise, le bassin descend aussi un peu
+  const plusBas = Math.max(...tranches.map((d) => d.sort((a, q) => a - q)[Math.floor(d.length * 0.97)] ?? 0));
+  m.siege = cuisse.y - clamp(plusBas, m.epaisseur, m.J1 * 0.6) - 0.02 * m.J1;
 
   // Le pas, en hauteurs de personnage, d'après ses jambes : de petites jambes font de petits pas, plus vifs
   semelle.sort((a, q) => a - q);
