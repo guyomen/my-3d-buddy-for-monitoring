@@ -102,6 +102,13 @@ impl Seuils {
     }
 }
 
+impl Capteurs {
+    /// Ce que couvrent les courbes, en secondes.
+    pub fn duree(&self) -> f64 {
+        self.historique * 60.0
+    }
+}
+
 impl Default for Capteurs {
     fn default() -> Self {
         Capteurs { url: "http://127.0.0.1:8085/data.json".into(), intervalle: 2.0, historique: 10.0 }

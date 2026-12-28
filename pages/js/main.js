@@ -67,8 +67,9 @@ async function rafraichir() {
   try {
     etat = await lireEtat();
     const dernier = histoire?.points.at(-1);
-    // Premier affichage, ou page restée en arrière-plan : les points manqués se rechargent d'un coup
-    if (!histoire || (etat.releve && dernier && etat.t - dernier.t > 2.5 * histoire.intervalle)) histoire = await lireHistorique();
+    const regle = histoire && (etat.duree !== histoire.duree || etat.intervalle !== histoire.intervalle);
+    // Premier affichage, réglages changés, ou page restée en arrière-plan : tous les points se rechargent d'un coup
+    if (!histoire || regle || (etat.releve && dernier && etat.t - dernier.t > 2.5 * histoire.intervalle)) histoire = await lireHistorique();
     else if (etat.releve && etat.t !== dernier?.t) histoire.points.push({ t: etat.t, ...etat.mesures });
     while (histoire.points.length && histoire.points[0].t < etat.t - histoire.duree) histoire.points.shift();
   } catch {

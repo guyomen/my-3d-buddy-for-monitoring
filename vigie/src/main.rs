@@ -53,7 +53,6 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             fenetres::etat,
             fenetres::historique,
-            fenetres::reglages,
             fenetres::silhouette,
             fenetres::reperes,
             fenetres::deplacer,

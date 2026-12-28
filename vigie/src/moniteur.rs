@@ -78,7 +78,7 @@ impl Vue {
         let c = self.cfg().capteurs;
         Historique {
             intervalle: c.intervalle,
-            duree: c.historique * 60.0,
+            duree: c.duree(),
             points: self.ouvrir().points.iter().cloned().collect(),
         }
     }
@@ -197,7 +197,7 @@ impl Moniteur {
             (self.sujet, self.age_phrase) = (sujet, 0.0);
         }
         let (t, phrase) = (maintenant(), phrases::dire(self.modele, &mesures).unwrap_or_default());
-        let place = ((c.historique * 60.0 / c.intervalle).round() as usize).max(2);
+        let place = ((c.duree() / c.intervalle).round() as usize).max(2);
         let gourmands = etat.problemes.first().and_then(|p| memoire::gourmands(&self.programmes, p.mesure));
         let programmes = self.programmes.clone();
         let chaleur = self.chaleur.observer(&mesures); // sans mesures, il oublie et repart de zéro

@@ -21,15 +21,11 @@ const LARGEUR_3D: f64 = 1.4; // pour une hauteur de 1 ; la même que dans compag
 const LARGEUR_MIN: f64 = 270.0; // la bulle doit rester lisible avec un petit personnage
 const HAUTEUR_BULLE: f64 = 165.0; // la même que dans compagnon.css
 
-#[derive(Clone, Serialize)]
-pub struct Reglages {
-    erreur: Option<String>,
-}
-
 pub struct Bureau {
     /// Où sont config.toml et le reste : %APPDATA%\Vigie.
     pub dossier: PathBuf,
-    reglages: Reglages,
+    /// Ce qui a empêché de lire config.toml au démarrage, tant que personne ne l'a corrigé.
+    pub erreur: Mutex<Option<String>>,
     pub masque: Mutex<Masque>,
     pub reperes: Mutex<Reperes>,
     /// On la tient à la souris : où, à partir du coin de sa fenêtre.
@@ -57,6 +53,10 @@ pub struct Affichage {
     /// Un programme est en plein écran.
     jeu: bool,
     cachee: bool,
+    erreur: Option<String>,
+    /// En secondes : quand ils changent, les courbes sont à relire.
+    intervalle: f64,
+    duree: f64,
 }
 
 // ---------------------------------------------------------------- commandes appelées par les pages
@@ -64,16 +64,19 @@ pub struct Affichage {
 #[tauri::command]
 pub fn etat(app: AppHandle, vue: State<'_, Vue>, bureau: State<'_, Bureau>) -> Affichage {
     let visible = app.get_webview_window(PERSONNAGE).and_then(|f| f.is_visible().ok());
-    let choix = ouvrir(&bureau.choix);
+    let (choix, cfg) = (ouvrir(&bureau.choix), vue.cfg());
     Affichage {
         instantane: vue.instantane(),
         personnage: choix.personnage.clone(),
         pieds: choix.pieds(),
         lueur: choix.lueur,
         tete: choix.mode() == Mode::Tete,
-        sons: vue.cfg().sons,
+        sons: cfg.sons,
         jeu: ecran::plein_ecran(),
         cachee: visible == Some(false),
+        erreur: ouvrir(&bureau.erreur).clone(),
+        intervalle: cfg.capteurs.intervalle,
+        duree: cfg.capteurs.duree(),
     }
 }
 
@@ -86,11 +89,6 @@ pub async fn modele(nom: String, bureau: State<'_, Bureau>) -> Result<Response, 
 #[tauri::command]
 pub fn historique(vue: State<'_, Vue>) -> Historique {
     vue.historique()
-}
-
-#[tauri::command]
-pub fn reglages(bureau: State<'_, Bureau>) -> Reglages {
-    bureau.reglages.clone()
 }
 
 #[tauri::command]
@@ -189,7 +187,7 @@ pub fn installer(app: &mut App, dossier: PathBuf, erreur: Option<String>) -> tau
     let (taille, version) = (dimensions(choix.taille(), app.primary_monitor()?.as_ref()), menu.version.clone());
     app.manage(Bureau {
         dossier: dossier.clone(),
-        reglages: Reglages { erreur },
+        erreur: Mutex::new(erreur),
         masque: Mutex::default(),
         reperes: Mutex::default(),
         tenue: Mutex::new(None),

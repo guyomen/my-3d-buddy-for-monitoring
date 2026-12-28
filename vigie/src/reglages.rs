@@ -1,5 +1,6 @@
 //! La fenêtre des réglages. Elle écrit config.toml sans toucher à ce que l'utilisateur y a mis d'autre, puis applique
 //! le tout à la vigie en marche.
+use crate::commun;
 use crate::config::{self, Annonces, Capteurs, Config, Led, SURVEILLEES, Sons};
 use crate::fenetres::Bureau;
 use crate::led;
@@ -88,6 +89,7 @@ pub fn lire_reglages(vue: State<'_, Vue>, bureau: State<'_, Bureau>) -> Fiche {
 #[tauri::command]
 pub fn enregistrer_reglages(saisie: Saisie, vue: State<'_, Vue>, bureau: State<'_, Bureau>) -> Result<(), String> {
     vue.changer(enregistrer(&bureau.dossier, &saisie)?);
+    *commun::ouvrir(&bureau.erreur) = None; // il fallait que le fichier soit corrigé pour en arriver là
     Ok(())
 }
 

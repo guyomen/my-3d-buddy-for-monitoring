@@ -131,8 +131,9 @@ pub fn suivre(f: WebviewWindow, dossier: &Path, ecrite: (i32, i32)) -> tauri::Re
                     let _ = f.emit_to(PERSONNAGE, "souris", (x, y));
                 }
             }
-            // En promenade, le disque écrirait à chaque pas
-            position.noter(dt, (cadre.left, cadre.top), !promenade.promeneur.actif());
+            // Accoudée, elle reste où on l'a glissée ; en promenade, le disque écrirait à chaque pas
+            let a_garder = !promenade.promeneur.actif() || ouvrir(&bureau.choix).mode() == Mode::Tete;
+            position.noter(dt, (cadre.left, cadre.top), a_garder);
         }
     });
     Ok(())

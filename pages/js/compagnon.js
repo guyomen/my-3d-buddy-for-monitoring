@@ -16,7 +16,6 @@ const DUREE_COLERE = 5000, REMISE = 450;                         // REMISE : le 
 const GRAVITE = { attention: 1, alerte: 2 }, REPIT = 5 * 60000;  // REPIT : le même problème, qui va et vient, ne sonne pas à chaque fois
 const DUREE_CALIN = 3500, DUREE_REVEIL = 30000, REPOS_POSEE = 800, DUREE_EXCUSE = 4000, DUREE_ERREUR = 20000;       // millisecondes
 
-const reglages = await invoke("reglages");
 const personnage = creerPersonnage(document.getElementById("personnage"), humeurDe(await invoke("etat")));
 const bulle = creerBulle(), silhouette = suivreSilhouette(personnage);
 
@@ -24,7 +23,7 @@ let etat = null, sujet = null;
 let reveil = 0, phraseReveil = "";                               // reveil : jusqu'à quand une caresse la tient hors de sa sieste
 
 function afficherBulle() {
-  const erreur = personnage.erreur ?? (reglages.erreur && performance.now() < DUREE_ERREUR ? `config.toml : ${reglages.erreur}` : null);
+  const erreur = personnage.erreur ?? (etat?.erreur && performance.now() < DUREE_ERREUR ? `config.toml : ${etat.erreur}` : null);
   // Réveillée, elle ne répète pas qu'elle dort
   bulle.afficher(etat, performance.now() < reveil ? phraseReveil : etat?.phrase, erreur);
 }
