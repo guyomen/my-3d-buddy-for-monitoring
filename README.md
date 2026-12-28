@@ -59,7 +59,13 @@ se fige, elle le dit : clic droit, *Relancer LibreHardwareMonitor*.
 
 Clic droit, *Personnage*, *Ajouter un modèle 3D…* : choisissez un fichier `.vrm`, il apparaît aussitôt et reste dans le menu. Il
 garde ses couleurs ; la température se lit à la lueur qui l'entoure. Il change de pose, s'étire, danse quand le PC travaille, et
-suit la souris des yeux. Si ses jambes se touchent : *Écart des pieds*, retenu pour chaque modèle.
+suit la souris des yeux.
+
+Ses options sont dans le clic droit, *Modèle 3D* :
+
+- [son mode](#les-modes) : ce qu'il fait sur le bureau ;
+- *Lueur selon la température* : décochez-la si vous n'en voulez pas, par exemple avec [une LED](#une-led-qui-suit-la-température-facultatif-pour-bricoleurs) ;
+- *Écart des pieds*, si ses jambes se touchent : retenu pour chaque modèle.
 
 Aucun modèle n'est fourni ici. Où en trouver :
 
@@ -78,7 +84,7 @@ Aucun modèle n'est fourni ici. Où en trouver :
 
 ### Les modes
 
-Clic droit, *Mode (modèles 3D)*. Les dessins, eux, restent où on les met.
+Clic droit, *Modèle 3D*. Les dessins, eux, restent où on les met.
 
 - **Simple** : il reste où on le met.
 - **Sur fenêtre** : posez-le sur le bord d'une fenêtre, ou sur la barre des tâches. Il s'y assoit, et la suit quand elle bouge.

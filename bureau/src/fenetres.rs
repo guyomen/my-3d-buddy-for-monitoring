@@ -51,6 +51,8 @@ const MODES: [(&str, &str, Mode); 5] = [
     ("mode-aventure", "Aventure : saute et grimpe partout", Mode::Aventure),
     ("mode-chipie", "Chipie : l'aventure, et des bêtises", Mode::Chipie),
 ];
+/// La lueur qui dit la température autour d'un modèle 3D : inutile à qui a déjà la LED.
+const LUEUR: &str = "lueur";
 const LARGEUR_3D: f64 = 1.4; // pour une hauteur de 1 ; la même que dans compagnon.css
 const LARGEUR_MIN: f64 = 270.0; // la bulle doit rester lisible avec un petit personnage
 const HAUTEUR_BULLE: f64 = 165.0; // la même que dans compagnon.css
@@ -98,11 +100,12 @@ struct Choix {
     /// L'écart des pieds de chaque modèle 3D, s'il n'est pas normal.
     pieds: BTreeMap<String, i32>,
     mode: String,
+    lueur: bool,
 }
 
 impl Default for Choix {
     fn default() -> Self {
-        Choix { personnage: "gabie".into(), taille: 3, pieds: BTreeMap::new(), mode: MODES[0].0.into() }
+        Choix { personnage: "gabie".into(), taille: 3, pieds: BTreeMap::new(), mode: MODES[0].0.into(), lueur: true }
     }
 }
 
@@ -119,7 +122,7 @@ impl Choix {
         MODES.iter().find(|(cle, ..)| self.en_3d() && *cle == self.mode).map_or(Mode::Simple, |m| m.2)
     }
 
-    /// `false` si ce n'est ni un personnage, ni une taille, ni un écart des pieds, ni un mode.
+    /// `false` si ce n'est ni un personnage, ni une taille, ni un écart des pieds, ni un mode, ni la lueur.
     fn appliquer(&mut self, id: &str) -> bool {
         if id.starts_with(MODELE) || PERSONNAGES.iter().any(|(cle, _)| *cle == id) {
             self.personnage = id.into();
@@ -129,6 +132,8 @@ impl Choix {
             self.pieds.insert(self.personnage.clone(), *ecart);
         } else if MODES.iter().any(|(cle, ..)| *cle == id) {
             self.mode = id.into();
+        } else if id == LUEUR {
+            self.lueur = !self.lueur;
         } else {
             return false;
         }
@@ -138,6 +143,7 @@ impl Choix {
     fn coche(&self, id: &str) -> bool {
         self.personnage == id
             || self.mode == id
+            || (id == LUEUR && self.lueur)
             || TAILLES.iter().any(|(cle, _, taille)| *cle == id && *taille == self.taille)
             || PIEDS.iter().any(|(cle, _, ecart)| *cle == id && *ecart == self.pieds())
     }
@@ -154,9 +160,9 @@ pub struct Bureau {
     demarrage: CheckMenuItem<Wry>,
     choix: Mutex<Choix>,
     personnages: Submenu<Wry>,
-    pieds: Submenu<Wry>,
-    modes: Submenu<Wry>,
-    /// Les lignes des sous-menus Taille, Écart des pieds et Mode.
+    /// Mode, lueur et écart des pieds : grisé pour un dessin.
+    modele_3d: Submenu<Wry>,
+    /// Les lignes à cocher des sous-menus Taille et Modèle 3D.
     lignes: Vec<CheckMenuItem<Wry>>,
 }
 
@@ -172,6 +178,7 @@ pub struct Affichage {
     instantane: Instantane,
     personnage: String,
     pieds: i32,
+    lueur: bool,
 }
 
 // ---------------------------------------------------------------- commandes appelées par les pages
@@ -179,7 +186,12 @@ pub struct Affichage {
 #[tauri::command]
 pub fn etat(vue: State<'_, Vue>, bureau: State<'_, Bureau>) -> Affichage {
     let choix = bureau.choix.lock().unwrap_or_else(|e| e.into_inner());
-    Affichage { instantane: vue.instantane(), personnage: choix.personnage.clone(), pieds: choix.pieds() }
+    Affichage {
+        instantane: vue.instantane(),
+        personnage: choix.personnage.clone(),
+        pieds: choix.pieds(),
+        lueur: choix.lueur,
+    }
 }
 
 /// Le fichier .vrm, en octets.
@@ -355,8 +367,7 @@ fn choisir(app: &AppHandle, id: &str) {
     for ligne in bureau.personnages.items().unwrap_or_default().iter().filter_map(|l| l.as_check_menuitem()) {
         let _ = ligne.set_checked(choix.coche(ligne.id().as_ref()));
     }
-    let _ = bureau.pieds.set_enabled(choix.en_3d());
-    let _ = bureau.modes.set_enabled(choix.en_3d());
+    let _ = bureau.modele_3d.set_enabled(choix.en_3d());
     for ligne in &bureau.lignes {
         let _ = ligne.set_checked(choix.coche(ligne.id().as_ref()));
     }
@@ -403,21 +414,27 @@ pub fn installer(app: &mut App, dossier: PathBuf, erreur: Option<String>) -> tau
     let tailles = TAILLES.iter().map(|(cle, nom, _)| coche(cle, nom)).collect::<Result<Vec<_>, _>>()?;
     let ecarts = PIEDS.iter().map(|(cle, nom, _)| coche(cle, nom)).collect::<Result<Vec<_>, _>>()?;
     let modes = MODES.iter().map(|(cle, nom, _)| coche(cle, nom)).collect::<Result<Vec<_>, _>>()?;
+    let lueur = coche(LUEUR, "Lueur selon la température")?;
     let sous_menu = |titre: &str, actif: bool, lignes: &[CheckMenuItem<Wry>]| {
         let lignes: Vec<_> = lignes.iter().map(|ligne| ligne as &dyn IsMenuItem<Wry>).collect();
         Submenu::with_items(app, titre, actif, &lignes)
     };
-    let pieds = sous_menu("Écart des pieds", choix.en_3d(), &ecarts)?;
-    let mode = sous_menu("Mode (modèles 3D)", choix.en_3d(), &modes)?;
+    let modele_3d = sous_menu("Modèle 3D", choix.en_3d(), &modes)?;
+    modele_3d.append_items(&[
+        &PredefinedMenuItem::separator(app)?,
+        &lueur,
+        &sous_menu("Écart des pieds", true, &ecarts)?,
+    ])?;
     let menu = Menu::with_items(
         app,
         &[
             &ligne("mesures", "Voir les mesures")?,
             &ligne("visible", "Montrer ou cacher le personnage")?,
+            &PredefinedMenuItem::separator(app)?,
             &personnages,
             &sous_menu("Taille", true, &tailles)?,
-            &pieds,
-            &mode,
+            &modele_3d,
+            &PredefinedMenuItem::separator(app)?,
             &demarrage,
             &ligne("capteurs", "Relancer LibreHardwareMonitor")?,
             &ligne("reglages", "Réglages…")?,
@@ -445,9 +462,8 @@ pub fn installer(app: &mut App, dossier: PathBuf, erreur: Option<String>) -> tau
         menu,
         demarrage,
         personnages,
-        pieds,
-        modes: mode,
-        lignes: [tailles, ecarts, modes].concat(),
+        modele_3d,
+        lignes: [tailles, ecarts, modes, vec![lueur]].concat(),
         choix: Mutex::new(choix.clone()),
     });
     remplir_personnages(app.handle(), &app.state::<Bureau>())?;
@@ -727,6 +743,10 @@ mod tests {
         assert_eq!(choix.mode(), Mode::Aventure);
         assert!(choix.appliquer("gabie"));
         assert_eq!(choix.mode(), Mode::Simple);
+        // La lueur : allumée pour qui a un choix.json d'avant, puis retenue
+        assert!(choix.coche(LUEUR) && choix.appliquer(LUEUR) && !choix.coche(LUEUR));
+        let mut relu: Choix = serde_json::from_str(&serde_json::to_string(&choix).unwrap()).unwrap();
+        assert!(!relu.lueur && relu.appliquer(LUEUR) && relu.lueur);
     }
 
     #[test]
