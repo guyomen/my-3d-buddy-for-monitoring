@@ -28,6 +28,8 @@ const MEMOIRE: f64 = 0.08; // secondes de trajet de la souris qui font son élan
 pub enum Mode {
     /// Il reste où on le met.
     Simple,
+    /// On ne voit que sa tête et ses épaules, accoudé à la barre des tâches.
+    Tete,
     /// Il s'assoit sur la fenêtre où on le pose.
     Fenetre,
     /// Il marche vers la souris.
@@ -388,8 +390,8 @@ impl Promeneur {
         }
         let promeneur = |m| matches!(m, Mode::Souris | Mode::Aventure | Mode::Chipie);
         if !(promeneur(mode) && promeneur(self.mode)) && self.etat != Etat::Porte {
-            // En mode Fenêtre, il cherche tout de suite une fenêtre sous lui ; en promenade, il tombe dessus
-            self.etat = if promeneur(mode) { Etat::Chute { vitesse: 0.0 } } else { Etat::Libre };
+            // En mode Fenêtre, il cherche tout de suite une fenêtre sous lui ; en promenade, il tombe dessus ; une tête, tout en bas
+            self.etat = if promeneur(mode) || mode == Mode::Tete { Etat::Chute { vitesse: 0.0 } } else { Etat::Libre };
             self.appui = None;
         }
         self.mode = mode;
@@ -442,7 +444,7 @@ impl Promeneur {
         self.etat = Etat::Libre;
         match self.mode {
             Mode::Simple => {}
-            Mode::Souris | Mode::Aventure | Mode::Chipie => self.etat = Etat::Chute { vitesse: 0.0 },
+            Mode::Tete | Mode::Souris | Mode::Aventure | Mode::Chipie => self.etat = Etat::Chute { vitesse: 0.0 },
             Mode::Fenetre => self.chercher_un_siege(monde, g),
         }
     }
@@ -543,7 +545,10 @@ impl Promeneur {
         }
         self.prochaine_betise -= dt;
         self.porte_par_l_appui -= dt;
-        let appuis = monde.appuis(g.taille);
+        let mut appuis = monde.appuis(g.taille);
+        if self.mode == Mode::Tete {
+            appuis.retain(|a| matches!(a.id, Id::Sol(_)));
+        }
         self.suivre_l_appui(monde, &appuis);
         let point = |c: Cible| monde.origine(c.id).map(|(x, y)| (x + c.dx, y));
         let prise = g.pieds - g.prise; // des pieds aux mains, quand il est suspendu
@@ -571,7 +576,7 @@ impl Promeneur {
                     {
                         self.etat = Etat::Marche { vers, puis };
                     }
-                } else if reste <= 0.0 && !moment.grave && !moment.retenu {
+                } else if self.mode != Mode::Tete && reste <= 0.0 && !moment.grave && !moment.retenu {
                     self.decider(monde, &appuis, g, moment);
                 }
             }
@@ -1274,6 +1279,29 @@ mod tests {
         // Lâchée à moitié dehors, elle rentre
         let mut p = promeneur(Mode::Souris, 1915.0, 100.0);
         lancer(&mut p, &monde, (3000.0, 0.0));
+    }
+
+    #[test]
+    fn une_tete_reste_en_bas_ou_on_la_pose() {
+        let monde = bureau(vec![fenetre(1, cadre(500.0, 400.0, 1100.0, 800.0))]);
+        // Au-dessus d'une fenêtre, elle passe devant sans s'y poser
+        let mut p = promeneur(Mode::Tete, 700.0, 200.0);
+        passer(&mut p, &monde, 60.0);
+        assert!(p.au_sol() && p.actif() && p.pret() && !p.bouge(), "{:?}", p.etat);
+        assert_eq!((p.x, p.y), (700.0, 1032.0));
+        // Elle marchait, ou s'était assise sur une fenêtre, quand on a changé de mode
+        for etat in [Etat::Assis { reste: 9.0 }, Etat::Marche { vers: 900.0, puis: Puis::Rien }] {
+            let mut p = promeneur(Mode::Aventure, 700.0, 399.0);
+            passer(&mut p, &monde, 0.5);
+            assert!(!p.au_sol());
+            p.etat = etat;
+            p.changer_mode(Mode::Tete);
+            passer(&mut p, &monde, 10.0);
+            assert!(p.au_sol() && matches!(p.etat, Etat::Debout { .. }), "{:?}", p.etat);
+        }
+        // On la lance : elle rebondit, puis proteste
+        lancer(&mut p, &monde, (9000.0, -3000.0));
+        assert!(p.au_sol() && p.se_fache());
     }
 
     #[test]

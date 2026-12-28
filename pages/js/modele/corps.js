@@ -48,7 +48,7 @@ export class Corps {
     this.angle = 0; this.marche = 0; this.pietine = new Ressort(0, 2, 1); this.attention = new Ressort(1, 1.2, 1);
     this.ecart = new Ressort(0, 1.5, 1);                      // des pieds, en plus de celui du modèle
     this.appui = new Ressort(0, 0.32, 1); this.appuiCible = 0; this.prochainAppui = 3;
-    this.assise = new Ressort(0, 0.7, 1); this.surSiege = false; this.jambes = 0; this.jupe = [];
+    this.assise = new Ressort(0, 0.7, 1); this.surSiege = false; this.accoudee = false; this.jambes = 0; this.jupe = [];
     this.cap = new Ressort(0, 1.8, 1); this.serre = new Ressort(0, 2, 1); this.conduite = new Ressort(0, 3, 1);
     this.fermeture = new Ressort(0, 0.9, 1);
     this.clin = { debut: -1, prochain: 1.5 };
@@ -97,8 +97,18 @@ export class Corps {
     g.setInitState();
   }
 
+  /** Accoudée, elle ne garde d'un autre mouvement que le visage et la tête. */
+  adapter(def) {
+    if (!this.accoudee || def.accoudee) return def;
+    const base = ACTIONS.accoudee;
+    return {
+      ...base, duree: def.duree, f: Math.min(def.f, 1.6), visage: def.visage, yeux: def.yeux, regard: def.regard,
+      corps(t, s, m) { const r = immobile(); def.corps?.(t, r, m); base.corps(t, s, m); s.tete.addScaledVector(r.tete, 0.6); },
+    };
+  }
+
   jouer(nom) {
-    const def = ACTIONS[nom], miroir = !def.conduit && Math.random() < 0.5;
+    const def = this.adapter(ACTIONS[nom]), miroir = !def.conduit && Math.random() < 0.5;
     for (const c of this.couches) c.duree = Math.min(c.duree, c.t);
     // Le bras mène, l'avant-bras puis la main suivent
     const [bras, avant] = def.plier ? [0.85, 1.9] : [1, 0.88];
@@ -112,11 +122,12 @@ export class Corps {
   get action() { return this.couches.at(-1); }
 
   /** Choisit la suite quand un mouvement se termine, ou tout de suite si l'humeur a changé. */
-  enchainer(humeur, reduit, assise) {
-    const c = this.action, bascule = assise !== this.surSiege, change = humeur !== this.humeur || bascule;
+  enchainer(humeur, reduit, assise, accoudee) {
+    const c = this.action, bascule = assise !== this.surSiege || accoudee !== this.accoudee, change = humeur !== this.humeur || bascule;
     if (this.portee || (this.geste && !bascule) || (!change && c.t < c.duree)) return;
     this.surSiege = assise;
-    const { fond, extra = [], entree = {} } = { ...HUMEURS[humeur], ...(assise && HUMEURS[humeur].assise) };
+    this.accoudee = accoudee;
+    const { fond, extra = [], entree = {} } = { ...HUMEURS[humeur], ...(assise && HUMEURS[humeur].assise), ...(accoudee && { entree: {}, ...HUMEURS[humeur].tete }) };
     const liste = reduit ? fond.slice(0, 1) : !change && fond.includes(c.nom) && Math.random() < 0.6 && extra.length ? extra : fond;
     const autres = liste.filter((nom) => nom !== c?.nom);
     this.jouer((change && !reduit && entree[this.humeur]) || auHasard(autres.length ? autres : liste));
@@ -154,9 +165,9 @@ export class Corps {
     else this.action.duree = this.action.t;
   }
 
-  /** etat : { humeur, energie, ecart (des pieds, en hauteurs de personnage), reduit (mouvements réduits), assise, regard: { x, y } (angles) }. */
+  /** etat : { humeur, energie, ecart (des pieds, en hauteurs de personnage), reduit (mouvements réduits), assise, accoudee, regard: { x, y } (angles) }. */
   avancer(dt, etat) {
-    this.enchainer(etat.humeur, etat.reduit, Boolean(etat.assise));
+    this.enchainer(etat.humeur, etat.reduit, Boolean(etat.assise), Boolean(etat.accoudee));
     this.t += dt;
     const { mesures: m, t } = this, calme = etat.reduit ? 0.3 : 1, s = immobile();
 
@@ -183,6 +194,8 @@ export class Corps {
     }
     this.couches = this.couches.filter((c) => c === this.action || c.pirouette || Math.max(...[c.k, c.kb, c.ka, c.km].map(Math.abs)) > 0.004);
     if (etat.reduit) s.saut = 0;
+    // Accoudée, ses coudes ne glissent pas sur la barre : tout le corps est tranquille
+    if (this.accoudee) { for (const n of ["saut", "pli", "appui", "lacet", "tour"]) s[n] = 0; s.buste.y *= 0.3; s.buste.z *= 0.3; }
     // Assise, le bassin ne bouge plus : seuls le haut du corps et les jambes qui pendent vivent encore
     s.assise = this.assise.pas(this.surSiege && !this.portee ? 1 : 0, dt);
     const debout = clamp(1 - s.assise, 0, 1);

@@ -43,8 +43,9 @@ const PIEDS: [(&str, &str, i32); 5] = [
     ("pieds-ecartes-3", "Très écartés", 7),
 ];
 /// Clé, nom dans le menu, et ce que fait un modèle 3D. Les dessins restent où on les met.
-const MODES: [(&str, &str, Mode); 5] = [
+const MODES: [(&str, &str, Mode); 6] = [
     ("mode-simple", "Simple : reste où on le met", Mode::Simple),
+    ("mode-tete", "Tête : s'accoude à la barre des tâches", Mode::Tete),
     ("mode-fenetre", "Sur fenêtre : s'assoit où on le pose", Mode::Fenetre),
     ("mode-souris", "Suis-moi : marche vers la souris", Mode::Souris),
     ("mode-aventure", "Aventure : saute et grimpe partout", Mode::Aventure),
@@ -179,6 +180,8 @@ pub struct Affichage {
     personnage: String,
     pieds: i32,
     lueur: bool,
+    /// Ne montrer que la tête du modèle 3D.
+    tete: bool,
 }
 
 // ---------------------------------------------------------------- commandes appelées par les pages
@@ -191,6 +194,7 @@ pub fn etat(vue: State<'_, Vue>, bureau: State<'_, Bureau>) -> Affichage {
         personnage: choix.personnage.clone(),
         pieds: choix.pieds(),
         lueur: choix.lueur,
+        tete: choix.mode() == Mode::Tete,
     }
 }
 

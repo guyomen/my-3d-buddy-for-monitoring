@@ -128,6 +128,7 @@ export function mesurer(vrm) {
     paume: P.distanceTo(doigt) * 1.15, cuisse, cheville, J1: cuisse.distanceTo(genou), J2: genou.distanceTo(cheville),
   };
   m.B = m.L1 + m.L2;
+  m.bras = new Set();                                          // les maillages qui ont un bout de bras
   // De profil, les jambes d'un modèle ne sont pas tout à fait verticales au repos
   const profil = (a, b) => v3(0, b.y - a.y, b.z - a.z).normalize();
   m.versGenou = profil(cuisse, genou); m.versCheville = profil(genou, cheville);
@@ -147,7 +148,7 @@ export function mesurer(vrm) {
   // Profils : pour chaque tranche de hauteur, la demi-largeur du corps près du plan des bras
   // et l'avancée maximale du buste.
   const N = 80, H = tete.y * 1.6, tranche = (y) => clamp(Math.floor(y / H * N), 0, N - 1);
-  const largeur = new Float32Array(N), avancee = new Float32Array(N).fill(-1);
+  const largeur = new Float32Array(N), avancee = new Float32Array(N).fill(-1), relief = new Float32Array(N).fill(-1);
   const visage = [], cheveuxHaut = [];
   let sommet = 0, manche = 0;
   const osCuisse = h.getRawBoneNode('leftUpperLeg'), dessous = [], osPied = ['leftFoot', 'leftToes'].map((n) => h.getRawBoneNode(n)), semelle = [];
@@ -166,6 +167,7 @@ export function mesurer(vrm) {
         if (o.skeleton.bones[os] === osCuisse) dessous.push(cuisse.z - p.z);
         if (osPied.includes(o.skeleton.bones[os]) && p.y < cheville.y * 0.7) semelle.push(p.z - cheville.z);
       }
+      if (r === 'bras') m.bras.add(o); else relief[tranche(p.y)] = Math.max(relief[tranche(p.y)], p.z);
       if (r === 'corps') {
         const t = tranche(p.y), ax = Math.abs(p.x);
         if (Math.abs(p.z - E.z) < m.B * 0.3 && ax > largeur[t]) largeur[t] = ax;
@@ -185,6 +187,7 @@ export function mesurer(vrm) {
   };
   m.largeur = lire(largeur, 0);
   m.avancee = lire(avancee, E.z + 0.05);
+  m.relief = lire(relief, 0);                                  // comme avancee, mais avec la tête, les cheveux et toute la largeur
   m.manche = Math.min(manche, m.B * 0.22);
   m.sommet = sommet || tete.y * 1.3;
   // Assise, l'arrière de la cuisse devient le dessous : c'est lui qui touche le siège

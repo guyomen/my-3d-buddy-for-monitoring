@@ -7,7 +7,7 @@ import { lireEtat } from "./source.js";
 
 const { core: { invoke }, event: { listen } } = window.__TAURI__;
 const BAVARDAGE = { tranquille: 5, occupe: 5, repos: 0, attention: 15, alerte: Infinity, deconnecte: 15 };   // secondes de bulle
-const SEUIL_GLISSER = 4, LIGNES = 64, COLONNES = 92;             // de la silhouette ; un dessin est carré, un modèle 3D est plus large
+const SEUIL_GLISSER = 4, LIGNES = 64, COLONNES = 112;            // de la silhouette ; un dessin est carré, un modèle 3D est plus large
 const CALINS = ["Hihi, ça chatouille !", "Oh, merci ! ♥", "Encore, encore !", "J'adore ça ♪", "Tu me gâtes !"];
 const REVEILS = ["Hein ? Je ne dormais pas !", "Mmh… oh, coucou !", "Je me reposais juste les yeux !", "Oh, quelle belle sieste !"];
 const COLERES = ["On arrête !", "Qu'est-ce que j'ai fait de mal pour mériter cela ?", "Aïe ! Ça fait mal !", "Hé ! Je ne suis pas un ballon !", "Mon pauvre nez…", "Non mais, ça ne va pas ?"];
@@ -46,12 +46,12 @@ function afficherBulle() {
 
 /** Ce que le personnage joue : l'humeur du PC, sauf si on vient de la tirer de sa sieste. */
 function jouee() {
-  return humeurDe(performance.now() < reveil ? { ...etat, etat: "tranquille" } : etat);
+  return { ...humeurDe(performance.now() < reveil ? { ...etat, etat: "tranquille" } : etat), tete: etat.tete };
 }
 
 async function rafraichir() {
   etat = await invoke("etat");
-  const nouveau = etat.personnage + etat.etat + (etat.problemes[0]?.mesure ?? "");
+  const nouveau = etat.personnage + etat.tete + etat.etat + (etat.problemes[0]?.mesure ?? "");
   if (nouveau !== sujet) {
     sujet = nouveau;
     finBulle = performance.now() + BAVARDAGE[etat.etat] * 1000;

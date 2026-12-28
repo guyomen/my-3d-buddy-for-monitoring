@@ -1,5 +1,5 @@
 // Le personnage choisi, animé : un dessin en 2D, ou un modèle 3D ajouté par l'utilisateur. Le reste de la page ne connaît que
-// changer({ personnage, humeur, nom, cause, energie, chaleur, lueur, ecart }), voir humeurs.js.
+// changer({ personnage, humeur, nom, cause, energie, chaleur, lueur, ecart }), voir humeurs.js ; et tete, pour un modèle 3D : ne montrer qu'elle.
 import { CHALEUR, ETEINT, H, L } from "./dessin.js";
 import * as aurelie from "./personnages/aurelie.js";
 import * as gabie from "./personnages/gabie.js";
@@ -66,6 +66,7 @@ export function creerPersonnage(toile, etat = INCONNU) {
   // La chaleur du PC : une lueur autour du modèle, qui garde ses propres couleurs. Elle s'éteint par le menu
   function habiller() {
     const absent = etat.humeur === "deconnecte", teinte = absent ? ETEINT : CHALEUR[etat.chaleur ?? 0];
+    modele.toile.classList.toggle("tete", Boolean(etat.tete));
     modele.changer({ ...etat, assise: geste.assise });
     modele.toile.style.filter = `${absent ? "grayscale(0.8) " : ""}${etat.lueur ? `drop-shadow(0 0 1px ${teinte}) drop-shadow(0 0 5px ${teinte})` : ""}`;
     modele.toile.setAttribute("aria-label", `${modele.nom}, ${etat.nom}`);

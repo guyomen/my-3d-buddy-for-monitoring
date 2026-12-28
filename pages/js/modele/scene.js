@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { VRMLoaderPlugin, VRMUtils } from "@pixiv/three-vrm";
 import { Corps } from "./corps.js";
-import { ACTIONS } from "./mouvements.js";
+import { ACTIONS, accoudoir } from "./mouvements.js";
 import { Ressort, hasard, v3 } from "./squelette.js";
 
 const IMAGES_PAR_SECONDE = 25, EN_PROMENADE = 60, TEXTURE_MAX = 512, CHAMP = 24;
@@ -61,19 +61,41 @@ export async function creerModele(toile, octets) {
   const reduit = matchMedia("(prefers-reduced-motion: reduce)"), suivi = new Ressort(0, 0.9, 1);
   const visage = v3(0, m.oeil.y, m.faceZ), saccade = { x: 0, y: 0, prochaine: 1 }, ailleurs = v3(0, 0, 1);
   const souris = { x: 0, y: 0, t: -100, k: new Ressort(0, 1.1, 1), vue: v3(0, 0, 0) };
-  const siege = m.cuisse.y - m.epaisseur, bas = PIEDS * m.sommet;
+  const siege = m.cuisse.y - m.epaisseur;
+  const coudes = ["leftLowerArm", "rightLowerArm"].map((nom) => vrm.humanoid.getRawBoneNode(nom)), ici = v3(0, 0, 0);
+  // Accoudée : au-dessus du bord de la barre des tâches, on voit tout ; au-dessous, seulement ce qui passe devant
+  const bord = accoudoir(m), dessus = new THREE.Plane(), devant = new THREE.Plane(v3(0, 0, 1));
+  const EPAISSEUR = 0.07 * m.B;                                // de l'os du coude à la barre
+  bord.y -= EPAISSEUR;
+  let ventre = 0;                                              // devant lui, il n'y a que les bras
+  for (let y = bord.y - 1.3 * m.paume - 0.1 * m.B; y < bord.y; y += m.sommet / 80) ventre = Math.max(ventre, m.relief(y));
+  devant.constant = -Math.max(bord.z - 0.12 * m.B, ventre + 0.12 * m.B);
+  let bas = PIEDS * m.sommet, debord = DEBORD, tete = false;
   let humeur = "tranquille", energie = 0, ecart = 0, assise = false, t = 0, cote = 1;
 
   // Les pieds en bas de l'image. La caméra ne bouge jamais : si elle reculait pour les bras levés, le personnage rétrécirait
   function cadrer(largeur, hauteur) {
-    const image = hauteur / DEBORD;
-    cote = Math.max(m.sommet * 1.06 - bas, 2.1 * (m.E.x + 0.62 * m.B) * image / largeur);
+    const image = hauteur / (debord = tete ? 1 : DEBORD);
+    bas = tete ? bord.y - 1.3 * m.paume - 0.1 * m.B : PIEDS * m.sommet;
+    cote = Math.max((m.sommet - bas) * (tete ? 1.12 : 1) + (tete ? 0 : 0.06 * m.sommet), 2.1 * (m.E.x + (tete ? 0.35 : 0.62) * m.B) * image / largeur);
     const d = cote / 2 / DEMI_CHAMP, y = bas + cote / 2;
-    camera.position.set(0, y + d * 0.055, d);                 // légère plongée
+    camera.position.set(0, y + (tete ? 0 : d * 0.055), d);    // légère plongée
     camera.lookAt(0, y, 0);
     camera.near = d * 0.2; camera.far = d * 6;
     camera.setViewOffset(largeur, image, 0, image - hauteur, largeur, hauteur);
     camera.updateMatrixWorld();
+  }
+  /** Où est le bord de la barre dans l'image, de -1 en bas à 1 en haut. */
+  const hauteurDuBord = () => (bord.y - bas - cote / 2) / ((cote / 2 / DEMI_CHAMP - bord.z) * DEMI_CHAMP);
+  /** La caméra suit les coudes : ils restent posés sur la barre pendant qu'elle respire. */
+  function suivreLesCoudes() {
+    if (!tete) return;
+    // Aucun coude ne flotte : celui qu'on voit le plus haut est au bord, même s'il est plus loin que l'autre
+    const d = camera.position.z, pente = hauteurDuBord() * DEMI_CHAMP;
+    camera.position.y = Math.max(...coudes.map((os) => { os.getWorldPosition(ici); return ici.y - EPAISSEUR - pente * (d - ici.z); }));
+    camera.updateMatrixWorld();
+    dessus.normal.set(0, 1, pente).normalize();                // le plan qui passe par la caméra et par le bord
+    dessus.constant = -dessus.normal.dot(camera.position);
   }
   /** Où portent ses yeux : vers vous, vers la souris si elle bouge, ou là où le mouvement en cours les envoie. */
   function regarder(dt) {
@@ -93,7 +115,8 @@ export async function creerModele(toile, octets) {
   }
   function avancer(dt) {
     t += dt;
-    corps.avancer(dt, { humeur, energie, ecart, assise, reduit: reduit.matches, regard: regarder(dt) });
+    corps.avancer(dt, { humeur, energie, ecart, assise, accoudee: tete, reduit: reduit.matches, regard: regarder(dt) });
+    suivreLesCoudes();
   }
   const dessiner = () => rendu.render(scene, camera);
   function tailler() {
@@ -127,16 +150,27 @@ export async function creerModele(toile, octets) {
   suivante();
 
   return {
-    changer(nouvel) { ({ humeur, energie, ecart = 0, assise = false } = nouvel); },
+    changer(nouvel) {
+      const avant = tete;
+      ({ humeur, energie, ecart = 0, assise = false, tete = false } = nouvel);
+      if (tete === avant) return;
+      rendu.localClippingEnabled = tete;
+      const devantLaBarre = new Set([...m.bras].flatMap((o) => o.material));
+      vrm.scene.traverse((o) => {
+        for (const x of [o.material ?? []].flat()) Object.assign(x, { clippingPlanes: !tete ? null : devantLaBarre.has(x) ? [dessus, devant] : [dessus], clipIntersection: tete });
+      });
+      tailler();
+    },
     /** À quelle hauteur de l'image, depuis le bas (1 : toute la toile). C'est par là que la promenade la pose sur une fenêtre. allure : en toiles par seconde. */
     reperes() {
-      const toute = cote * DEBORD, part = (y) => (y - bas) / toute;
+      if (tete) { const pieds = (1 + hauteurDuBord()) / 2; return { pieds, siege: pieds, prise: 1, tete: 0.92, allure: 0 }; }      // posée par les coudes
+      const toute = cote * debord, part = (y) => (y - bas) / toute;
       return { pieds: part(0), siege: part(siege), prise: part(m.prise + 0.3 * m.paume), tete: part(m.sommet), allure: m.pas.allure * Math.sin(ACTIONS.marche.cap) * m.sommet / toute };
     },
     conduire(geste, sens) { corps.conduire(geste, sens); },
     /** x, y : la souris dans la page, en pixels. */
     regarder(x, y) {
-      const r = toile.getBoundingClientRect(), image = r.height / DEBORD, hauteur = (visage.y - bas) / cote;       // celle des yeux, dans l'image
+      const r = toile.getBoundingClientRect(), image = r.height / debord, hauteur = (visage.y - bas) / cote;       // celle des yeux, dans l'image
       Object.assign(souris, { x: (x - r.x - r.width / 2) / image, y: (r.bottom - y) / image - hauteur, t });
       corps.porter(false);
     },
