@@ -143,6 +143,7 @@ Clic droit, *Modèle 3D*. Les dessins, eux, restent où on les met.
 - **Chipie** : l'aventure, plus une bêtise de temps en temps. Il réduit la fenêtre où il se tient, la secoue ou surfe dessus.
 
 En *Suis-moi*, *Aventure* et *Chipie*, vous pouvez le lancer : lâchez-le en plein mouvement.
+Contre un bord de l'écran, il rebondit… et proteste.
 
 En *Aventure* et en *Chipie*, il ne bouge plus si la souris est sur lui ou si le PC a un problème. Dans tous les modes, il s'arrête
 quand une application est en plein écran. Il ne monte pas sur une fenêtre agrandie : il n'y a pas de place au-dessus.

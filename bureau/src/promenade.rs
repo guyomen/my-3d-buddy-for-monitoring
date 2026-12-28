@@ -21,6 +21,7 @@ const HAUTEUR_ACCROCHE: f64 = 1.7; // jusqu'où il attrape un rebord en sautant
 const SEUIL_LANCER: f64 = 800.0; // en dessous, on l'a posé
 const VITESSE_MAX: f64 = 3000.0;
 const REBOND: f64 = 0.45; // ce qu'il reste de vitesse après un bord d'écran : un rebond mou
+const BOUDERIE: f64 = 5.5; // secondes sur place après s'être cogné : le temps de protester
 const MEMOIRE: f64 = 0.08; // secondes de trajet de la souris qui font son élan
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -335,6 +336,10 @@ pub struct Promeneur {
     sens: i32,
     /// Il vient de s'asseoir : il fait autre chose avant de recommencer.
     repose: bool,
+    /// Il s'est cogné pendant ce vol.
+    cogne: bool,
+    /// Il vient de retomber après s'être cogné.
+    fache: bool,
     prochaine_betise: f64,
     porte_par_l_appui: f64,
     graine: u64,
@@ -361,6 +366,8 @@ impl Promeneur {
             ecart: Ressort::default(),
             sens: 1,
             repose: false,
+            cogne: false,
+            fache: false,
             prochaine_betise: 30.0,
             porte_par_l_appui: 0.0,
             graine: graine | 1,
@@ -428,6 +435,7 @@ impl Promeneur {
     pub fn saisir(&mut self) {
         self.etat = Etat::Porte;
         self.appui = None;
+        (self.cogne, self.fache) = (false, false);
     }
 
     pub fn lacher(&mut self, monde: &Monde, g: &Gabarit) {
@@ -499,6 +507,10 @@ impl Promeneur {
         } else {
             Etat::Debout { reste: self.hasard(0.7, 2.5) }
         };
+        if std::mem::take(&mut self.cogne) {
+            self.fache = true;
+            self.etat = Etat::Debout { reste: BOUDERIE };
+        }
     }
 
     pub fn geste(&self) -> Geste {
@@ -739,6 +751,7 @@ impl Promeneur {
                 self.x = x;
             } else {
                 vx *= -REBOND;
+                self.cogne = true;
                 self.sens = -self.sens;
             }
             let y = self.y + vy * dt / pas;
@@ -755,6 +768,7 @@ impl Promeneur {
                 self.y = y;
             } else {
                 vy *= -REBOND;
+                self.cogne = true;
             }
         }
         self.etat = Etat::Vol { vx, vy };
@@ -917,6 +931,11 @@ impl Promeneur {
             self.etat = Etat::Debout { reste: self.hasard(1.5, 4.0) };
         }
         farce
+    }
+
+    /// Une seule fois par chute : il proteste.
+    pub fn se_fache(&mut self) -> bool {
+        std::mem::take(&mut self.fache)
     }
 
     /// Ce qu'elle dit de sa bêtise en cours.
@@ -1243,7 +1262,15 @@ mod tests {
             let (bord, retour) = if vx < 0.0 { (gauche, p.x - gauche) } else { (1920.0 - droite, droite - p.x) };
             assert!(bord < 0.3 * G.taille && retour > 0.0, "{gauche} {droite} {}", p.x);
             assert!(p.au_sol() && p.y == 1032.0);
+            // Elle proteste une fois, sans partir en promenade
+            assert!(p.se_fache() && !p.se_fache());
+            passer(&mut p, &monde, BOUDERIE - 0.5);
+            assert!(matches!(p.etat, Etat::Debout { .. }), "{:?}", p.etat);
         }
+        // Lancée sans rien toucher, elle ne dit rien
+        let mut p = promeneur(Mode::Aventure, 960.0, 700.0);
+        lancer(&mut p, &monde, (900.0, 0.0));
+        assert!(!p.se_fache());
         // Lâchée à moitié dehors, elle rentre
         let mut p = promeneur(Mode::Souris, 1915.0, 100.0);
         lancer(&mut p, &monde, (3000.0, 0.0));

@@ -713,6 +713,9 @@ impl Promenade {
             self.geste = Some(geste);
         }
         annonces::est_prete(p.pret()); // après son geste : la page doit savoir qu'elle s'est arrêtée
+        if p.se_fache() {
+            let _ = f.emit_to(PERSONNAGE, "fachee", ());
+        }
         let excuse = p.excuse();
         if excuse != self.excuse {
             self.excuse = excuse;

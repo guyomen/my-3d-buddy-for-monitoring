@@ -10,6 +10,8 @@ const BAVARDAGE = { tranquille: 5, occupe: 5, repos: 0, attention: 15, alerte: I
 const SEUIL_GLISSER = 4, LIGNES = 64, COLONNES = 92;             // de la silhouette ; un dessin est carré, un modèle 3D est plus large
 const CALINS = ["Hihi, ça chatouille !", "Oh, merci ! ♥", "Encore, encore !", "J'adore ça ♪", "Tu me gâtes !"];
 const REVEILS = ["Hein ? Je ne dormais pas !", "Mmh… oh, coucou !", "Je me reposais juste les yeux !", "Oh, quelle belle sieste !"];
+const COLERES = ["On arrête !", "Qu'est-ce que j'ai fait de mal pour mériter cela ?", "Aïe ! Ça fait mal !", "Hé ! Je ne suis pas un ballon !", "Mon pauvre nez…", "Non mais, ça ne va pas ?"];
+const DUREE_COLERE = 5000, REMISE = 450;                         // REMISE : le temps de se remettre de sa chute
 const DUREE_CALIN = 3500, DUREE_REVEIL = 30000, REPOS_POSEE = 800;                  // millisecondes
 const $ = (id) => document.getElementById(id);
 
@@ -137,6 +139,13 @@ setInterval(envoyerSilhouette, 250);
 listen("souris", (e) => personnage.regarder(...e.payload));
 listen("geste", (e) => { remuer(Boolean(e.payload.geste)); personnage.conduire(e.payload); });
 listen("excuse", (e) => { excuse = { texte: e.payload, fin: performance.now() + 4000 }; afficherBulle(); });
+// Lancée contre un bord, elle proteste en retombant
+listen("fachee", () => setTimeout(() => {
+  if (tenue || etat?.etat === "alerte") return;
+  excuse = { texte: auHasard(COLERES), fin: performance.now() + DUREE_COLERE };
+  personnage.agir(auHasard(["reprimande", "boude"]), DUREE_COLERE / 1000);
+  afficherBulle();
+}, REMISE));
 listen("annonce", (e) => {
   const [texte, duree, action] = e.payload;
   if (texte) annonce = { texte, fin: performance.now() + duree * 1000 };
