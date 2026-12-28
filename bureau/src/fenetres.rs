@@ -11,8 +11,8 @@ use tauri::ipc::Response;
 use tauri::menu::{CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{
-    App, AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl, WebviewWindow,
-    WebviewWindowBuilder, Wry,
+    App, AppHandle, Emitter, LogicalSize, Manager, Monitor, PhysicalPosition, PhysicalSize, State, WebviewUrl,
+    WebviewWindow, WebviewWindowBuilder, Wry,
 };
 use tauri_plugin_autostart::ManagerExt;
 use windows_sys::Win32::Foundation::{POINT, RECT};
@@ -31,9 +31,9 @@ const PERSONNAGES: [(&str, &str); 3] =
 /// « modele:Nom » : un modèle 3D ajouté par l'utilisateur, voir modeles.rs. Le même préfixe que dans js/personnage.js.
 const MODELE: &str = "modele:";
 const AIDE_MODELES: &str = "https://github.com/guyomen/my-3d-buddy-for-monitoring#personnages-en-3d";
-/// Clé, nom dans le menu, et pixels d'écran pour un pixel du dessin (64×64).
-const TAILLES: [(&str, &str, u32); 4] =
-    [("petite", "Petite", 2), ("normale", "Normale", 3), ("grande", "Grande", 4), ("geante", "Géante", 6)];
+/// En pixels d'écran pour un pixel du dessin (64×64) : entiers, pour que les dessins restent nets. 4 pixels font 100 %.
+const TAILLES: [u32; 9] = [2, 3, 4, 5, 6, 7, 8, 10, 12];
+const TAILLE: &str = "taille-";
 /// Clé, nom dans le menu, et de combien on écarte chaque pied d'un modèle 3D, en centièmes de sa hauteur.
 const PIEDS: [(&str, &str, i32); 5] = [
     ("pieds-serres", "Serrés", -2),
@@ -96,7 +96,10 @@ pub struct Reglages {
 #[serde(default)]
 struct Choix {
     personnage: String,
+    /// Pour qui n'a pas la sienne dans `tailles`.
     taille: u32,
+    /// Chaque personnage a la sienne : à taille égale, certains modèles 3D paraissent bien plus petits.
+    tailles: BTreeMap<String, u32>,
     /// L'écart des pieds de chaque modèle 3D, s'il n'est pas normal.
     pieds: BTreeMap<String, i32>,
     mode: String,
@@ -105,13 +108,28 @@ struct Choix {
 
 impl Default for Choix {
     fn default() -> Self {
-        Choix { personnage: "gabie".into(), taille: 3, pieds: BTreeMap::new(), mode: MODES[0].0.into(), lueur: true }
+        Choix {
+            personnage: "gabie".into(),
+            taille: 4,
+            tailles: BTreeMap::new(),
+            pieds: BTreeMap::new(),
+            mode: MODES[0].0.into(),
+            lueur: true,
+        }
     }
+}
+
+fn cle_taille(taille: u32) -> String {
+    format!("{TAILLE}{taille}")
 }
 
 impl Choix {
     fn en_3d(&self) -> bool {
         self.personnage.starts_with(MODELE)
+    }
+
+    fn taille(&self) -> u32 {
+        self.tailles.get(&self.personnage).copied().unwrap_or(self.taille)
     }
 
     fn pieds(&self) -> i32 {
@@ -126,8 +144,8 @@ impl Choix {
     fn appliquer(&mut self, id: &str) -> bool {
         if id.starts_with(MODELE) || PERSONNAGES.iter().any(|(cle, _)| *cle == id) {
             self.personnage = id.into();
-        } else if let Some((.., taille)) = TAILLES.iter().find(|(cle, ..)| *cle == id) {
-            self.taille = *taille;
+        } else if let Some(taille) = TAILLES.into_iter().find(|t| id == cle_taille(*t)) {
+            self.tailles.insert(self.personnage.clone(), taille);
         } else if let Some((.., ecart)) = PIEDS.iter().find(|(cle, ..)| *cle == id) {
             self.pieds.insert(self.personnage.clone(), *ecart);
         } else if MODES.iter().any(|(cle, ..)| *cle == id) {
@@ -144,7 +162,7 @@ impl Choix {
         self.personnage == id
             || self.mode == id
             || (id == LUEUR && self.lueur)
-            || TAILLES.iter().any(|(cle, _, taille)| *cle == id && *taille == self.taille)
+            || id == cle_taille(self.taille())
             || PIEDS.iter().any(|(cle, _, ecart)| *cle == id && *ecart == self.pieds())
     }
 }
@@ -387,24 +405,31 @@ fn choisir(app: &AppHandle, id: &str) {
         let _ = fs::write(bureau.dossier.join("choix.json"), texte);
     }
     if let Some(f) = app.get_webview_window(PERSONNAGE) {
-        let _ = redimensionner(&f, choix.taille);
+        let _ = redimensionner(&f, choix.taille());
     }
 }
 
-fn dimensions(taille: u32) -> LogicalSize<f64> {
-    let cote = f64::from(64 * taille);
+/// `ecran` : sur un petit écran, un personnage trop grand s'arrête à la plus grande taille où sa bulle se voit encore.
+fn dimensions(taille: u32, ecran: Option<&Monitor>) -> LogicalSize<f64> {
+    let place = ecran.map_or(f64::MAX, |e| f64::from(e.work_area().size.height) / e.scale_factor());
+    let cote = f64::from(64 * taille.min(taille_max(place)));
     LogicalSize::new((cote * LARGEUR_3D).max(LARGEUR_MIN), cote + HAUTEUR_BULLE)
+}
+
+fn taille_max(place: f64) -> u32 {
+    (((place - HAUTEUR_BULLE) / 64.0) as u32).max(TAILLES[0])
 }
 
 /// Les pieds restent où ils sont, sauf si le personnage sortait de l'écran. La page suit la taille de sa fenêtre.
 fn redimensionner(f: &WebviewWindow, taille: u32) -> tauri::Result<()> {
     let (avant, coin) = (f.outer_size()?.cast::<i32>(), f.outer_position()?);
-    let apres: PhysicalSize<i32> = dimensions(taille).to_physical(f.scale_factor()?);
+    let ecran = f.current_monitor()?;
+    let apres: PhysicalSize<i32> = dimensions(taille, ecran.as_ref()).to_physical(f.scale_factor()?);
     if apres == avant {
         return Ok(());
     }
     let (mut x, mut y) = (coin.x + (avant.width - apres.width) / 2, coin.y + avant.height - apres.height);
-    if let Some(ecran) = f.current_monitor()? {
+    if let Some(ecran) = ecran {
         let (p, t) = (ecran.position(), ecran.size().cast::<i32>());
         x = x.max(p.x).min(p.x + t.width - apres.width);
         y = y.max(p.y).min(p.y + t.height - apres.height);
@@ -423,7 +448,8 @@ pub fn installer(app: &mut App, dossier: PathBuf, erreur: Option<String>) -> tau
         .unwrap_or_default();
     let personnages = Submenu::new(app, "Personnage", true)?;
     let coche = |id: &str, nom: &str| CheckMenuItem::with_id(app, id, nom, true, choix.coche(id), None::<&str>);
-    let tailles = TAILLES.iter().map(|(cle, nom, _)| coche(cle, nom)).collect::<Result<Vec<_>, _>>()?;
+    let tailles =
+        TAILLES.iter().map(|t| coche(&cle_taille(*t), &format!("{} %", t * 25))).collect::<Result<Vec<_>, _>>()?;
     let ecarts = PIEDS.iter().map(|(cle, nom, _)| coche(cle, nom)).collect::<Result<Vec<_>, _>>()?;
     let modes = MODES.iter().map(|(cle, nom, _)| coche(cle, nom)).collect::<Result<Vec<_>, _>>()?;
     let lueur = coche(LUEUR, "Lueur selon la température")?;
@@ -484,7 +510,7 @@ pub fn installer(app: &mut App, dossier: PathBuf, erreur: Option<String>) -> tau
     remplir_personnages(app.handle(), &app.state::<Bureau>())?;
     maj::demarrer(app.state::<Vue>().inner().clone(), version);
 
-    let taille = dimensions(choix.taille);
+    let taille = dimensions(choix.taille(), app.primary_monitor()?.as_ref());
     let f = WebviewWindowBuilder::new(app, PERSONNAGE, WebviewUrl::App("compagnon.html".into()))
         .title("Personnage de la vigie")
         .inner_size(taille.width, taille.height)
@@ -760,18 +786,18 @@ mod tests {
 
     #[test]
     fn choix_du_menu() {
-        let mut choix: Choix = serde_json::from_str(r#"{"personnage":"aurelie"}"#).unwrap();
-        assert_eq!(choix.taille, 3);
-        assert!(choix.appliquer("miku") && choix.appliquer("grande") && !choix.appliquer("quitter"));
+        let mut choix: Choix = serde_json::from_str(r#"{"personnage":"aurelie","taille":3}"#).unwrap();
+        assert!(choix.coche("taille-3") && Choix::default().coche("taille-4"));
+        assert!(choix.appliquer("miku") && choix.appliquer("taille-12") && !choix.appliquer("quitter"));
+        assert!(!choix.appliquer("taille-9") && !choix.appliquer("taille-"));
         let coches = |choix: &Choix| {
-            let ids =
-                PERSONNAGES.iter().map(|p| p.0).chain(TAILLES.iter().map(|t| t.0)).chain(PIEDS.iter().map(|p| p.0));
-            ids.filter(|id| choix.coche(id)).collect::<Vec<_>>()
+            let ids = PERSONNAGES.iter().map(|p| p.0.to_owned()).chain(TAILLES.map(cle_taille));
+            ids.chain(PIEDS.iter().map(|p| p.0.to_owned())).filter(|id| choix.coche(id)).collect::<Vec<_>>()
         };
-        assert_eq!(coches(&choix), ["miku", "grande", "pieds-normal"]);
-        // L'écart des pieds est propre à chaque modèle
+        assert_eq!(coches(&choix), ["miku", "taille-12", "pieds-normal"]);
+        // La taille et l'écart des pieds sont propres à chacun
         assert!(!choix.en_3d() && choix.appliquer("modele:A") && choix.appliquer("pieds-ecartes") && choix.en_3d());
-        assert_eq!(coches(&choix), ["grande", "pieds-ecartes"]);
+        assert_eq!(coches(&choix), ["taille-3", "pieds-ecartes"]);
         assert!(choix.appliquer("modele:B"));
         assert_eq!((choix.pieds(), choix.pieds.get("modele:A")), (0, Some(&2)));
         // Les modes ne servent qu'aux modèles 3D
@@ -780,10 +806,18 @@ mod tests {
         assert_eq!(choix.mode(), Mode::Aventure);
         assert!(choix.appliquer("gabie"));
         assert_eq!(choix.mode(), Mode::Simple);
+        assert!(choix.appliquer("miku") && choix.taille() == 12);
         // La lueur : allumée pour qui a un choix.json d'avant, puis retenue
         assert!(choix.coche(LUEUR) && choix.appliquer(LUEUR) && !choix.coche(LUEUR));
         let mut relu: Choix = serde_json::from_str(&serde_json::to_string(&choix).unwrap()).unwrap();
         assert!(!relu.lueur && relu.appliquer(LUEUR) && relu.lueur);
+    }
+
+    #[test]
+    fn la_plus_grande_taille_tient_dans_l_ecran() {
+        for (place, attendue) in [(1032.0, 13), (680.0, 8), (100.0, 2), (f64::MAX, u32::MAX)] {
+            assert_eq!(taille_max(place), attendue, "{place}");
+        }
     }
 
     #[test]

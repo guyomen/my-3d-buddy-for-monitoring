@@ -10,7 +10,7 @@ Il y en a trois, à choisir par un clic droit, *Personnage* :
 - **Mini Miku**, dont le voyant du casque change de couleur.
 
 Vous pouvez aussi ajouter [vos propres modèles 3D](#personnages-en-3d). La taille se choisit au même endroit : *Taille*, de
-petite à géante.
+50 à 300 %. Chaque personnage garde la sienne, car certains modèles sont plus petits que d'autres.
 
 Elles font la sieste quand il ne se passe rien, s'agitent quand le PC travaille, transpirent quand ça chauffe, s'emmêlent quand
 la place manque et paniquent quand c'est grave.
