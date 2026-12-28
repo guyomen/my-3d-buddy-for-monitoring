@@ -15,6 +15,9 @@ export const accoudoir = (m, vers = VERS_COUDE) => m.E.clone().addScaledVector(v
 /** L'avant-bras part du coude vers là. */
 const depuisLeCoude = (m, vers, x, y, z) => ({ main: accoudoir(m, vers).addScaledVector(v3(x, y, z).normalize(), m.L2 * 0.98), coude: vers });
 
+/** Assise, la hauteur du dessus de la cuisse, à cette distance du bassin : la jupe et le tablier s'y couchent, à moitié tassés, la main se pose dessus. */
+const surLaCuisse = (m, loin) => m.cuisse.y + m.epaisseur + MathUtils.clamp((m.avancee(m.cuisse.y - loin) - m.cuisse.z - m.epaisseur) / 2, 0, 0.2 * m.B) + 0.02 * m.B;
+
 // Pose d'un bras, écrite pour le gauche et reflétée pour le droit. m : mesures (voir squelette.js) ; t : temps ; i : 0 à gauche, 1 à
 // droite. main : où va le poignet ; coude, doigts et paume : des directions ; forme : voir MAINS.
 export const POSES = {
@@ -49,15 +52,19 @@ export const POSES = {
   },
   // --- assise : les mains sur le bord du siège, ou sur les cuisses
   bord(m) {
-    const y = m.siege + 0.1 * m.B;
-    return { main: v3(Math.max(m.largeur(m.cuisse.y), m.cuisse.x * 2) + 0.1 * m.B, y, m.cuisse.z + 0.12 * m.B), coude: v3(0.6, 0, -1), doigts: v3(0.25, -0.35, 1), paume: v3(0, -1, -0.3), forme: "souple" };
+    const main = v3(Math.max(m.largeur(m.cuisse.y), m.cuisse.x * 2) + 0.1 * m.B, m.siege + 0.1 * m.B, m.cuisse.z + 0.12 * m.B);
+    if (main.distanceTo(m.E) > 1.05 * m.B) return POSES.cuisses(m);       // ses bras sont trop courts : la main resterait en l'air
+    return { main, coude: v3(0.6, 0, -1), doigts: v3(0.25, -0.35, 1), paume: v3(0, -1, -0.3), forme: "souple" };
   },
   // La main cherche le bord, avant de s'asseoir
   vise(m) {
     return { main: v3(m.E.x + 0.24 * m.B, m.E.y - 0.92 * m.B, m.E.z - 0.14 * m.B), coude: v3(0.5, 0, -1), doigts: v3(0.35, -1, -0.1), paume: v3(0, -0.4, -1), forme: "souple" };
   },
+  cuisses(m) {
+    return { main: v3(m.cuisse.x * 1.15, surLaCuisse(m, 0.32 * m.J1), m.cuisse.z + 0.32 * m.J1), coude: v3(1, -0.1, -0.6), doigts: v3(0.1, -0.12, 1), paume: v3(0, -1, 0), forme: "souple" };
+  },
   genoux(m) {
-    return { main: v3(m.cuisse.x * 0.9, m.cuisse.y + m.epaisseur + 0.02 * m.B, m.cuisse.z + 0.5 * m.J1), coude: v3(1, -0.2, -0.5), doigts: v3(-0.35, -0.1, 1), paume: v3(0, -1, 0), forme: "souple" };
+    return { main: v3(m.cuisse.x * 0.9, surLaCuisse(m, 0.5 * m.J1), m.cuisse.z + 0.5 * m.J1), coude: v3(1, -0.2, -0.5), doigts: v3(-0.35, -0.1, 1), paume: v3(0, -1, 0), forme: "souple" };
   },
   // --- accoudée : la main pend devant la barre, l'avant-bras est posé en travers, ou le menton repose sur le poing
   pend(m, t, i, vers = VERS_COUDE) {
@@ -201,6 +208,7 @@ export const ACTIONS = {
     corps(t, s) { const o = Math.sin(t * 2.7); s.appui = 1.7 * o; s.tete.z = 0.12 * Math.sin(t * 2.7 + 0.5); s.lacet = 0.2 * Math.sin(t * 1.35); s.pli = 0.012 * (1 - Math.cos(t * 5.4)) / 2; },
   },
   // --- assise ; les jambes se balancent toutes seules (voir corps.js)
+  chantonne: { duree: [5, 8], f: 1.2, d: "bord", g: "bord", visage: "joie", corps(t, s) { s.buste.z = 0.04 * Math.sin(t * 2.7); s.tete.z = 0.12 * Math.sin(t * 2.7 + 0.5); s.lacet = 0.08 * Math.sin(t * 1.35); } },
   bord: { duree: [6, 10], f: 1.2, d: "bord", g: "bord", visage: "content", corps(t, s) { s.buste.x = -0.05; s.buste.z = 0.03 * Math.sin(t * 0.9); s.tete.z = 0.1 * Math.sin(t * 0.9 + 0.4); s.epaules[0] = s.epaules[1] = 0.06; } },
   genoux: { duree: [6, 10], f: 1.2, d: "genoux", g: "genoux", visage: "content", corps(t, s) { s.buste.x = 0.05; s.tete.z = 0.07 * Math.sin(t * 0.8); s.lacet = 0.15 * Math.sin(t * 0.5); } },
   // --- accoudée à la barre des tâches (mode Tête) : rien que la tête, le visage et de quoi poser les bras
@@ -323,7 +331,7 @@ export function pas(s, phase, hauteur) {
 export const HUMEURS = {
   repos: { fond: ["dort"], extra: ["baille"], jambes: 0.1, tete: { fond: ["assoupie"], extra: [] } },
   tranquille: { fond: ["debout", "hanche", "dos", "devant", "fredonne"], extra: ["coucou", "etire", "regarde", "tour", "cheveux", "penche", "saute"], entree: { repos: "etire" },
-    assise: { fond: ["genoux", "bord", "fredonne"], extra: ["coucou", "etire", "regarde", "cheveux"] }, tete: { fond: ["accoudee", "reveuse"], extra: [] } },
+    assise: { fond: ["genoux", "bord", "chantonne"], extra: ["coucou", "etire", "regarde", "cheveux"] }, tete: { fond: ["accoudee", "reveuse"], extra: [] } },
   occupe: { fond: ["danse", "disco"], extra: ["applaudit", "tour", "saute"], entree: { repos: "etire" }, rythme: (energie) => 0.7 + 0.7 * energie, assise: { extra: ["applaudit"] }, tete: { fond: ["enRythme"], extra: [] } },
   attention: { fond: ["joues", "hesite"], extra: ["cherche"], jambes: 0.4, tete: { fond: ["soucieuse"], extra: [] } },
   alerte: { fond: ["agite", "court"], assise: { fond: ["agite"] }, jambes: 1.6, tete: { fond: ["alarmee"] } },

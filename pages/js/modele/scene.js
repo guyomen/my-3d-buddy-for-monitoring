@@ -13,6 +13,20 @@ const PIEDS = -0.05;                           // le bas de l'image, sous les pi
 const RECUL = 0.35;                            // assise : de combien la limite entre devant et derrière recule en descendant
 const DEMI_CHAMP = Math.tan(THREE.MathUtils.degToRad(CHAMP / 2));
 
+// Assise ou accoudée, ses mains passent toujours devant le bord. Pour la coupe seulement, on les rapproche de la caméra
+THREE.ShaderChunk.clipping_planes_pars_vertex += "\n#if NUM_CLIPPING_PLANES > 0\n\tattribute float devant;\n#endif";
+THREE.ShaderChunk.clipping_planes_vertex += "\n#if NUM_CLIPPING_PLANES > 0\n\tvClipPosition *= 1.0 - 0.9 * devant;\n#endif";
+function marquerLesMains(vrm) {
+  const mains = new Set();
+  for (const nom of ["leftHand", "rightHand"]) vrm.humanoid.getRawBoneNode(nom)?.traverse((os) => mains.add(os));
+  vrm.scene.traverse(({ geometry, skeleton }) => {
+    if (!skeleton || geometry.attributes.devant) return;
+    const { skinIndex, skinWeight } = geometry.attributes, poids = new Float32Array(skinIndex.count);
+    for (let i = 0; i < poids.length; i++) for (let j = 0; j < 4; j++) if (mains.has(skeleton.bones[skinIndex.getComponent(i, j)])) poids[i] += skinWeight.getComponent(i, j);
+    geometry.setAttribute("devant", new THREE.BufferAttribute(poids, 1));
+  });
+}
+
 function textures(racine) {
   const vues = new Set();
   racine.traverse((o) => {
@@ -44,6 +58,7 @@ async function charger(octets) {
   VRMUtils.combineSkeletons(scene);
   VRMUtils.rotateVRM0(vrm);
   vrm.scene.traverse((o) => { o.frustumCulled = false; });
+  marquerLesMains(vrm);
   await alleger(vrm.scene);
   return vrm;
 }
