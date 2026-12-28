@@ -1,5 +1,5 @@
 //! Les minuteurs et le rappel de pause.
-use crate::annonces::{Quand, annoncer};
+use crate::annonces::{Quand, annoncer, sonner};
 use crate::ecran;
 use crate::moniteur::Vue;
 use std::sync::{Mutex, MutexGuard};
@@ -126,7 +126,7 @@ pub fn demarrer(vue: Vue) {
             avant = maintenant;
             let sonneries = ouvrir().echus(maintenant);
             for texte in sonneries {
-                annoncer(&texte, Quand::Aussitot);
+                sonner(&texte);
             }
             if pause.tour(ecoule, ecran::inactivite(), vue.cfg().annonces.pause, || !ecran::plein_ecran()) {
                 let hasard = maintenant.duration_since(UNIX_EPOCH).map_or(0, |d| d.subsec_micros() as usize);

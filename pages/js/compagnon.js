@@ -3,6 +3,7 @@ import { creerCaresse } from "./caresse.js";
 import { degres, insecable, pourcent } from "./format.js";
 import { humeurDe } from "./humeurs.js";
 import { creerPersonnage } from "./personnage.js";
+import { parler, signaler } from "./sons.js";
 import { lireEtat } from "./source.js";
 
 const { core: { invoke }, event: { listen } } = window.__TAURI__;
@@ -12,6 +13,7 @@ const CALINS = ["Hihi, ça chatouille !", "Oh, merci ! ♥", "Encore, encore !",
 const REVEILS = ["Hein ? Je ne dormais pas !", "Mmh… oh, coucou !", "Je me reposais juste les yeux !", "Oh, quelle belle sieste !"];
 const COLERES = ["On arrête !", "Qu'est-ce que j'ai fait de mal pour mériter cela ?", "Aïe ! Ça fait mal !", "Hé ! Je ne suis pas un ballon !", "Mon pauvre nez…", "Non mais, ça ne va pas ?"];
 const DUREE_COLERE = 5000, REMISE = 450;                         // REMISE : le temps de se remettre de sa chute
+const GRAVITE = { attention: 1, alerte: 2 }, REPIT = 5 * 60000;  // REPIT : le même problème, qui va et vient, ne sonne pas à chaque fois
 const DUREE_CALIN = 3500, DUREE_REVEIL = 30000, REPOS_POSEE = 800;                  // millisecondes
 const $ = (id) => document.getElementById(id);
 
@@ -49,8 +51,24 @@ function jouee() {
   return { ...humeurDe(performance.now() < reveil ? { ...etat, etat: "tranquille" } : etat), tete: etat.tete };
 }
 
+// ---------------------------------------------------------------- les sons
+/** Elle se tait pendant un jeu en plein écran : seuls les minuteurs et les alertes sonnent encore. */
+function babiller(texte, retard) { if (etat && !etat.jeu) parler(texte, etat.personnage, etat.sons, retard); }
+
+const sonnes = new Map();                      // quand chaque problème a sonné
+let grave = 0, probleme = "";
+function sonnerProbleme() {
+  const gravite = GRAVITE[etat.etat] ?? 0, cle = etat.etat + (etat.problemes[0]?.mesure ?? ""), maintenant = performance.now();
+  const pire = gravite && cle !== probleme && gravite >= grave;             // redescendre d'une alerte ne sonne pas
+  [grave, probleme] = [gravite, cle];
+  if (!pire || etat.cachee || (etat.jeu && gravite < 2) || maintenant - (sonnes.get(cle) ?? -Infinity) < REPIT) return;
+  sonnes.set(cle, maintenant);
+  babiller(etat.phrase, signaler(etat.etat, etat.sons));
+}
+
 async function rafraichir() {
   etat = await invoke("etat");
+  sonnerProbleme();
   const nouveau = etat.personnage + etat.tete + etat.etat + (etat.problemes[0]?.mesure ?? "");
   if (nouveau !== sujet) {
     sujet = nouveau;
@@ -85,6 +103,7 @@ function caresser(x, y) {
   personnage.changer(jouee());
   if (!dort) personnage.caresser();              // au réveil, elle s'étire : c'est le changement d'humeur qui le fait
   envoyerCoeurs(x, y);
+  babiller(texte);
   afficherBulle();
 }
 
@@ -138,17 +157,18 @@ setInterval(envoyerSilhouette, 250);
 // ---------------------------------------------------------------- la souris
 listen("souris", (e) => personnage.regarder(...e.payload));
 listen("geste", (e) => { remuer(Boolean(e.payload.geste)); personnage.conduire(e.payload); });
-listen("excuse", (e) => { excuse = { texte: e.payload, fin: performance.now() + 4000 }; afficherBulle(); });
+listen("excuse", (e) => { excuse = { texte: e.payload, fin: performance.now() + 4000 }; babiller(e.payload); afficherBulle(); });
 // Lancée contre un bord, elle proteste en retombant
 listen("fachee", () => setTimeout(() => {
   if (tenue || etat?.etat === "alerte") return;
   excuse = { texte: auHasard(COLERES), fin: performance.now() + DUREE_COLERE };
   personnage.agir(auHasard(["reprimande", "boude"]), DUREE_COLERE / 1000);
+  babiller(excuse.texte);
   afficherBulle();
 }, REMISE));
 listen("annonce", (e) => {
-  const [texte, duree, action] = e.payload;
-  if (texte) annonce = { texte, fin: performance.now() + duree * 1000 };
+  const [texte, duree, action, sonne] = e.payload, retard = sonne ? signaler("minuteur", etat?.sons) : 0;
+  if (texte) { annonce = { texte, fin: performance.now() + duree * 1000 }; babiller(texte, retard); }
   if (action) personnage.agir(action, duree);
   else if (action === null) personnage.saluer();              // vide : « --action dire », rien de spécial
   afficherBulle();

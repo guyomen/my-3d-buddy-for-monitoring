@@ -27,6 +27,11 @@ bilan = true              # le bilan d'une partie, en quittant le plein écran
 nouvelle_version = true   # demander à GitHub, une fois par jour, si une nouvelle version est sortie
 pause = 0                 # minutes d'activité avant de proposer une pause, 50 par exemple ; 0 : jamais
 
+[sons]                    # muets pendant un jeu en plein écran, sauf les minuteurs et les alertes
+signaux = true            # quand un minuteur sonne, et quand le PC a un problème
+voix = true               # elle babille ce qu'elle a à dire, comme dans un jeu vidéo
+volume = 50               # %, de 0 à 100
+
 [led]                     # une vraie LED : station JDR (ESP32) ou votre propre montage, voir README.md
 active = false
 adresse = "jdr-station.local"     # ou son adresse IP

@@ -40,6 +40,18 @@
         <input type="number" id="annonces-pause" step="any" min="0"></div>
     </section>
     <section class="carte">
+      <h2>Sons</h2>
+      <p class="aide">Pendant un jeu en plein écran, seuls les minuteurs et les alertes sonnent.</p>
+      <label class="coche"><input type="checkbox" id="sons-signaux"> Sonner pour un minuteur ou un problème</label>
+      <label class="coche"><input type="checkbox" id="sons-voix"> Parler, avec une petite voix de jeu vidéo</label>
+      <div class="champ"><label for="sons-volume">Volume</label>
+        <input type="range" id="sons-volume" min="0" max="100" step="5"></div>
+      <div class="essai">
+        <button type="button" id="ecouter">Écouter</button>
+        <p id="ecoute" role="status"></p>
+      </div>
+    </section>
+    <section class="carte">
       <h2>Capteurs</h2>
       <div class="champ"><label for="capteurs-url">Adresse de LibreHardwareMonitor</label>
         <input type="text" id="capteurs-url" spellcheck="false"></div>

@@ -45,6 +45,12 @@ Les clics à côté d'elle vont à la fenêtre du dessous.
 
 Tout se règle, ou se coupe, dans *Réglages…*, *Annonces*.
 
+### Avec du son
+
+Elle fait « dring » quand un minuteur sonne, et joue quelques notes quand le PC a un problème. Ce qu'elle a à dire, elle le babille
+aussi, avec une petite voix de jeu vidéo, différente pour chaque personnage. Pendant un jeu en plein écran, seuls les minuteurs
+et les alertes sonnent encore. Les sons et la voix se coupent séparément, et le volume se règle, dans *Réglages…*, *Sons*.
+
 ### Depuis un autre programme
 
 La vigie ouverte peut dire ce que vous voulez, jouer une action, ou lancer un minuteur. Si elle est fermée, il ne se passe rien.
@@ -228,6 +234,7 @@ L'application est dans `vigie/` : du Rust, et [Tauri](https://v2.tauri.app/) pou
 - `promenade.rs` décide où va un modèle 3D, sans rien savoir de Windows : ses tests le font marcher des heures sur de faux
   bureaux. `ecran.rs` lit les vraies fenêtres, et fait les bêtises.
 - `js/personnage.js` anime le personnage choisi ; le reste ne lui parle que par `changer({ personnage, humeur, chaleur, … })`.
+- `js/sons.js` calcule les sons et la voix : il n'y a aucun fichier audio.
 - Pour ajouter un dessin : un fichier dans `js/personnages/`, une ligne dans `js/personnage.js` et une dans `fenetres.rs`.
 - `js/modele/` affiche les modèles 3D, avec [three.js](https://threejs.org/) et [three-vrm](https://github.com/pixiv/three-vrm).
   Les mouvements sont écrits en code, dans `mouvements.js`, d'après les mesures du modèle. `modeles.rs` contrôle et range les fichiers.

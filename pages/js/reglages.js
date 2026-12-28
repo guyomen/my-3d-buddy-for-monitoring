@@ -2,12 +2,14 @@
 import { el } from "./dom.js";
 import { degres } from "./format.js";
 import { NOMS } from "./humeurs.js";
+import { parler, signaler } from "./sons.js";
 
 const $ = (id) => document.getElementById(id);
 const demander = (commande, details) => window.__TAURI__.core.invoke(commande, details);
 
 // Les champs « section-clé » ; les seuils, eux, sont créés d'après les mesures reçues.
 const SECTIONS = { led: ["active", "adresse", "intensite"], annonces: ["bilan", "nouvelle_version", "pause"],
+  sons: ["signaux", "voix", "volume"],
   capteurs: ["url", "intervalle", "historique"] };
 let origine = null;
 let mesures = [];
@@ -69,6 +71,7 @@ function nombre(id, obligatoire = false) {
   return champ.value === "" ? null : champ.valueAsNumber;
 }
 
+const sons = () => ({ signaux: $("sons-signaux").checked, voix: $("sons-voix").checked, volume: $("sons-volume").valueAsNumber });
 const led = () => ({ adresse: $("led-adresse").value.trim(), intensite: nombre("led-intensite", true) });
 
 function saisie() {
@@ -78,6 +81,7 @@ function saisie() {
     led: { active: $("led-active").checked, ...led() },
     annonces: { bilan: $("annonces-bilan").checked, nouvelle_version: $("annonces-nouvelle_version").checked,
       pause: nombre("annonces-pause", true) },
+    sons: sons(),
     capteurs: { url: $("capteurs-url").value.trim(), intervalle: nombre("capteurs-intervalle", true),
       historique: nombre("capteurs-historique", true) },
   };
@@ -120,6 +124,13 @@ $("tester").addEventListener("click", async () => {
     $("essai").textContent = String(erreur);
   }
   $("tester").disabled = false;
+});
+
+// Avec les réglages affichés, même pas encore enregistrés
+$("ecouter").addEventListener("click", async () => {
+  const essai = sons(), { personnage } = await demander("etat");
+  $("ecoute").textContent = essai.volume && (essai.signaux || essai.voix) ? "" : "Tout est coupé : je me tais.";
+  parler("Coucou ! C'est moi, tu m'entends bien ?", personnage, essai, signaler("minuteur", essai));
 });
 
 // Le fichier a pu être modifié dans le Bloc-notes entre-temps

@@ -52,6 +52,8 @@ struct Annonce {
     /// vigie qui annonce, avec un signe de la main.
     action: Option<&'static str>,
     quand: Quand,
+    /// Un minuteur est arrivé au bout : la page fait « dring ».
+    sonne: bool,
 }
 
 impl Annonce {
@@ -87,7 +89,12 @@ fn duree(texte: &str) -> f64 {
 }
 
 pub fn annoncer(texte: &str, quand: Quand) {
-    ranger(&mut ouvrir(&FILE), Annonce { texte: nettoyer(texte), action: None, quand });
+    ranger(&mut ouvrir(&FILE), Annonce { texte: nettoyer(texte), action: None, quand, sonne: false });
+}
+
+pub fn sonner(texte: &str) {
+    let annonce = Annonce { texte: nettoyer(texte), action: None, quand: Quand::Aussitot, sonne: true };
+    ranger(&mut ouvrir(&FILE), annonce);
 }
 
 pub fn en_scene() -> bool {
@@ -144,7 +151,7 @@ pub fn demarrer(app: &AppHandle) {
                 continue;
             };
             let bouge = annonce.bouge();
-            let Annonce { texte, action, quand } = annonce;
+            let Annonce { texte, action, quand, sonne } = annonce;
             let mut duree = duree(&texte);
             if !visible {
                 let _ = f.show();
@@ -156,7 +163,7 @@ pub fn demarrer(app: &AppHandle) {
             if quand == Quand::Aussitot && !texte.is_empty() {
                 *ouvrir(&ECLAT) = Some(Instant::now() + DUREE_ECLAT);
             }
-            let _ = f.emit_to(fenetres::PERSONNAGE, "annonce", (texte, duree, action));
+            let _ = f.emit_to(fenetres::PERSONNAGE, "annonce", (texte, duree, action, sonne));
             std::thread::sleep(Duration::from_secs_f64(duree + 0.5));
             EN_SCENE.store(false, Relaxed);
             if !visible {
@@ -210,7 +217,7 @@ pub fn executer(app: &AppHandle, arguments: &[String]) {
     match comprendre(arguments) {
         Some(Commande::Action(demande, texte)) => {
             let (action, quand) = (mouvement(&demande), Quand::Aussitot);
-            ranger(&mut ouvrir(&FILE), Annonce { texte: nettoyer(&texte), action, quand });
+            ranger(&mut ouvrir(&FILE), Annonce { texte: nettoyer(&texte), action, quand, sonne: false });
             if action.is_none() {
                 annoncer(&inconnue(&demande), quand);
             }
@@ -272,7 +279,7 @@ mod tests {
 
     #[test]
     fn ce_qui_peut_attendre_ne_bloque_pas_le_reste() {
-        let annonce = |texte: &str, quand| Annonce { texte: texte.to_string(), action: None, quand };
+        let annonce = |texte: &str, quand| Annonce { texte: texte.to_string(), action: None, quand, sonne: false };
         let mut file = VecDeque::from([annonce("bilan", Quand::AuCalme), annonce("pâtes", Quand::Aussitot)]);
         assert_eq!(suivante(&mut file, || false).unwrap().texte, "pâtes");
         assert_eq!(suivante(&mut file, || false), None);

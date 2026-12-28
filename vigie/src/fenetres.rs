@@ -1,4 +1,5 @@
 //! Le personnage flottant, la fenêtre des mesures, l'icône près de l'horloge.
+use crate::config::Sons;
 use crate::ecran;
 use crate::moniteur::{Historique, Instantane, Vue};
 use crate::promenade::{Farce, Gabarit, Geste, Mode, Moment, Monde, Promeneur, Trace};
@@ -200,12 +201,17 @@ pub struct Affichage {
     lueur: bool,
     /// Ne montrer que la tête du modèle 3D.
     tete: bool,
+    sons: Sons,
+    /// Un programme est en plein écran.
+    jeu: bool,
+    cachee: bool,
 }
 
 // ---------------------------------------------------------------- commandes appelées par les pages
 
 #[tauri::command]
-pub fn etat(vue: State<'_, Vue>, bureau: State<'_, Bureau>) -> Affichage {
+pub fn etat(app: AppHandle, vue: State<'_, Vue>, bureau: State<'_, Bureau>) -> Affichage {
+    let visible = app.get_webview_window(PERSONNAGE).and_then(|f| f.is_visible().ok());
     let choix = bureau.choix.lock().unwrap_or_else(|e| e.into_inner());
     Affichage {
         instantane: vue.instantane(),
@@ -213,6 +219,9 @@ pub fn etat(vue: State<'_, Vue>, bureau: State<'_, Bureau>) -> Affichage {
         pieds: choix.pieds(),
         lueur: choix.lueur,
         tete: choix.mode() == Mode::Tete,
+        sons: vue.cfg().sons,
+        jeu: ecran::plein_ecran(),
+        cachee: visible == Some(false),
     }
 }
 
