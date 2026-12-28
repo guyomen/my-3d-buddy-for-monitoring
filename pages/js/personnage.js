@@ -93,6 +93,8 @@ export function creerPersonnage(toile, etat = INCONNU) {
     /** La souris a bougé, ou on déplace le personnage : seuls les modèles 3D réagissent. */
     regarder(x, y) { modele?.regarder(x, y); },
     porter() { modele?.porter(); },
+    /** Un signe de la main, pour une annonce. */
+    saluer() { modele?.saluer(); },
     /** Ce que la promenade lui fait faire : { geste, sens, assise }, voir bureau/src/promenade.rs. */
     conduire(nouveau) {
       geste = nouveau;

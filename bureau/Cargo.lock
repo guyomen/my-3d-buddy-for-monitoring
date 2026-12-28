@@ -3690,6 +3690,7 @@ dependencies = [
  "indexmap 2.15.0",
  "toml_datetime",
  "toml_parser",
+ "toml_writer",
  "winnow",
 ]
 
@@ -3960,6 +3961,7 @@ dependencies = [
  "tauri-plugin-autostart",
  "tauri-plugin-single-instance",
  "toml",
+ "toml_edit",
  "ureq",
  "windows-sys 0.101.0",
 ]

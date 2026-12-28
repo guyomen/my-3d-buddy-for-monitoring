@@ -13,15 +13,17 @@ const reglages = await invoke("reglages");
 const personnage = creerPersonnage($("personnage"), humeurDe(await invoke("etat")));
 
 // ---------------------------------------------------------------- la bulle
-let etat = null, sujet = null, finBulle = 0, survol = false, excuse = null, plafond = 0;
+let etat = null, sujet = null, finBulle = 0, survol = false, annonce = null, excuse = null, plafond = 0;
 
 function afficherBulle() {
   const erreur = personnage.erreur ?? (reglages.erreur && performance.now() < 20000 ? `config.toml : ${reglages.erreur}` : null);
   $("bulle").hidden = !erreur && (!etat || !(survol || performance.now() < finBulle));
   if (excuse && performance.now() > excuse.fin) excuse = null;
-  if (excuse && !erreur) $("bulle").hidden = false;
-  $("phrase").textContent = insecable(erreur ?? excuse?.texte ?? etat?.phrase ?? "");
-  $("gourmands").hidden = Boolean(erreur ?? excuse) || !etat?.gourmands;
+  if (annonce && performance.now() > annonce.fin) annonce = null;
+  const dit = annonce ?? excuse;
+  if (dit && !erreur) $("bulle").hidden = false;
+  $("phrase").textContent = insecable(erreur ?? dit?.texte ?? etat?.phrase ?? "");
+  $("gourmands").hidden = Boolean(erreur ?? dit) || !etat?.gourmands;
   $("gourmands").textContent = insecable(`Surtout : ${etat?.gourmands}.`);
   $("resume").hidden = !survol || !etat?.releve;
   if (etat?.releve) {
@@ -38,7 +40,8 @@ async function rafraichir() {
   if (nouveau !== sujet) {
     sujet = nouveau;
     finBulle = performance.now() + BAVARDAGE[etat.etat] * 1000;
-    excuse = null;                             // une alerte passe avant les bêtises
+    excuse = null;                             // ce qui arrive au PC passe avant les bêtises
+    if (etat.etat === "alerte") annonce = null;
     reinitialiserSilhouette();
   }
   personnage.changer(humeurDe(etat));
@@ -84,6 +87,7 @@ setInterval(envoyerSilhouette, 250);
 listen("souris", (e) => personnage.regarder(...e.payload));
 listen("geste", (e) => personnage.conduire(e.payload));
 listen("excuse", (e) => { excuse = { texte: e.payload, fin: performance.now() + 4000 }; afficherBulle(); });
+listen("annonce", (e) => { const [texte, duree] = e.payload; annonce = { texte, fin: performance.now() + duree * 1000 }; personnage.saluer(); afficherBulle(); });
 listen("plafond", (e) => { plafond = e.payload; afficherBulle(); });
 listen("survol", (e) => { survol = e.payload; afficherBulle(); });
 addEventListener("contextmenu", (e) => { e.preventDefault(); invoke("menu"); });

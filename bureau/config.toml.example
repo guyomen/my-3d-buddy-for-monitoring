@@ -22,6 +22,11 @@ memoire_virtuelle = [90, 97]      # % ; pleine, Windows ferme des programmes
 gpu_memoire = [97]                # % ; pleine, les jeux et les IA ralentissent, sans danger
 disque_espace = [90, 96]          # % occupé
 
+[annonces]                # ce que le personnage dit en plus
+bilan = true              # le bilan d'une partie, en quittant le plein écran
+nouvelle_version = true   # demander à GitHub, une fois par jour, si une nouvelle version est sortie
+pause = 0                 # minutes d'activité avant de proposer une pause, 50 par exemple ; 0 : jamais
+
 [led]                     # une vraie LED : station JDR (ESP32) ou votre propre montage, voir README.md
 active = false
 adresse = "jdr-station.local"     # ou son adresse IP

@@ -2,7 +2,7 @@
 use crate::ecran;
 use crate::moniteur::{Historique, Instantane, Vue};
 use crate::promenade::{Farce, Gabarit, Geste, Mode, Moment, Monde, Promeneur};
-use crate::{capteurs, modeles};
+use crate::{capteurs, maj, minuteur, modeles, reglages};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -24,7 +24,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 use windows_sys::w;
 
-const PERSONNAGE: &str = "personnage";
+pub const PERSONNAGE: &str = "personnage";
 const MESURES: &str = "mesures";
 /// Clé et nom dans le menu. Les mêmes clés que dans js/personnage.js.
 const PERSONNAGES: [(&str, &str); 3] =
@@ -150,7 +150,8 @@ impl Choix {
 }
 
 pub struct Bureau {
-    dossier: PathBuf,
+    /// Où sont config.toml et le reste : %APPDATA%\Vigie.
+    pub dossier: PathBuf,
     reglages: Reglages,
     masque: Mutex<Masque>,
     reperes: Mutex<Reperes>,
@@ -285,10 +286,8 @@ pub fn choix(app: &AppHandle, id: &str) {
                 }
             });
         }
-        "reglages" => {
-            let fichier = app.state::<Bureau>().dossier.join("config.toml");
-            let _ = std::process::Command::new("notepad.exe").arg(fichier).spawn();
-        }
+        "reglages" => reglages::ouvrir(app),
+        maj::LIGNE => maj::choisir(app),
         "ajouter" => {
             let app = app.clone();
             std::thread::spawn(move || ajouter_modele(&app));
@@ -302,6 +301,7 @@ pub fn choix(app: &AppHandle, id: &str) {
             let _ = std::process::Command::new("explorer.exe").arg(AIDE_MODELES).spawn();
         }
         "quitter" => app.exit(0),
+        _ if minuteur::choisir(app, id) => {}
         _ => choisir(app, id),
     }
 }
@@ -425,11 +425,13 @@ pub fn installer(app: &mut App, dossier: PathBuf, erreur: Option<String>) -> tau
         &lueur,
         &sous_menu("Écart des pieds", true, &ecarts)?,
     ])?;
+    let version = ligne(maj::LIGNE, "Chercher une nouvelle version")?;
     let menu = Menu::with_items(
         app,
         &[
             &ligne("mesures", "Voir les mesures")?,
             &ligne("visible", "Montrer ou cacher le personnage")?,
+            &minuteur::menu(app)?,
             &PredefinedMenuItem::separator(app)?,
             &personnages,
             &sous_menu("Taille", true, &tailles)?,
@@ -437,6 +439,7 @@ pub fn installer(app: &mut App, dossier: PathBuf, erreur: Option<String>) -> tau
             &PredefinedMenuItem::separator(app)?,
             &demarrage,
             &ligne("capteurs", "Relancer LibreHardwareMonitor")?,
+            &version,
             &ligne("reglages", "Réglages…")?,
             &PredefinedMenuItem::separator(app)?,
             &ligne("quitter", "Quitter")?,
@@ -467,6 +470,7 @@ pub fn installer(app: &mut App, dossier: PathBuf, erreur: Option<String>) -> tau
         choix: Mutex::new(choix.clone()),
     });
     remplir_personnages(app.handle(), &app.state::<Bureau>())?;
+    maj::demarrer(app.state::<Vue>().inner().clone(), version);
 
     let taille = dimensions(choix.taille);
     let f = WebviewWindowBuilder::new(app, PERSONNAGE, WebviewUrl::App("compagnon.html".into()))

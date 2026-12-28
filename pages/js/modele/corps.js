@@ -130,6 +130,9 @@ export class Corps {
     if (actif) this.jouer("portee"); else this.action.duree = this.action.t;
   }
 
+  /** Un signe de la main, sauf si elle est occupée à marcher, à grimper ou si on la tient. */
+  saluer() { if (!this.portee && !this.geste) this.jouer("coucou"); }
+
   /** Ce que la promenade lui fait faire : un mouvement conduit, ou null ; sens : -1 vers la gauche de l'écran, 1 vers la droite. */
   conduire(geste, sens) {
     this.sens = sens || this.sens;

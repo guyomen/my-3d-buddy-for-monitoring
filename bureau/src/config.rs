@@ -23,6 +23,7 @@ pub struct Config {
     pub etats: Etats,
     pub seuils: Seuils,
     pub led: Led,
+    pub annonces: Annonces,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -62,6 +63,16 @@ pub struct Led {
     pub active: bool,
     pub adresse: String,
     pub intensite: f64,
+}
+
+/// Ce que le personnage dit de lui-même, en plus de l'état du PC.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Annonces {
+    pub bilan: bool,
+    pub nouvelle_version: bool,
+    /// Minutes d'activité avant de proposer une pause ; 0 : jamais.
+    pub pause: f64,
 }
 
 impl Seuils {
@@ -113,6 +124,12 @@ impl Default for Led {
     }
 }
 
+impl Default for Annonces {
+    fn default() -> Self {
+        Annonces { bilan: true, nouvelle_version: true, pause: 0.0 }
+    }
+}
+
 pub fn lire(texte: &str) -> Result<Config, String> {
     let cfg: Config = toml::from_str(texte).map_err(|e| e.to_string())?;
     let positifs = [
@@ -129,6 +146,9 @@ pub fn lire(texte: &str) -> Result<Config, String> {
     }
     if !(1.0..=100.0).contains(&cfg.led.intensite) {
         return Err("[led] intensite : un nombre de 1 à 100 est attendu.".into());
+    }
+    if !(cfg.annonces.pause.is_finite() && cfg.annonces.pause >= 0.0) {
+        return Err("[annonces] pause : un nombre de minutes est attendu, ou 0 pour ne rien rappeler.".into());
     }
     if cfg.led.adresse.is_empty() || cfg.led.adresse.contains(['/', ' ']) {
         return Err("[led] adresse : un nom ou une adresse IP est attendu, sans « http:// ».".into());
@@ -178,6 +198,7 @@ mod tests {
             ("[capteurs]\nintervalle = 0", "nombre positif"),
             ("[led]\nintensite = 0", "de 1 à 100"),
             ("[led]\nadresse = \"http://jdr-station.local\"", "sans « http:// »"),
+            ("[annonces]\npause = -1", "nombre de minutes"),
             ("[seuils", ""),
         ] {
             let erreur = lire(texte).unwrap_err();

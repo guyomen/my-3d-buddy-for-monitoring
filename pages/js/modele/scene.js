@@ -147,6 +147,7 @@ export async function creerModele(toile, octets) {
       corps.porter(false);
     },
     porter() { corps.porter(true); },
+    saluer() { corps.saluer(); },
     corps, avancer, dessiner,
     liberer() {
       clearTimeout(boucle);

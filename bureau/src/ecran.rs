@@ -70,17 +70,30 @@ unsafe extern "system" fn noter_ecran(ecran: HMONITOR, _: HDC, _: *mut RECT, don
 
 /// `soi` : la fenêtre du personnage, qui ne compte pas.
 pub fn lire(soi: isize) -> Monde {
-    let mut m = Monde::default();
-    unsafe {
-        EnumDisplayMonitors(std::ptr::null_mut(), std::ptr::null(), Some(noter_ecran), &raw mut m.ecrans as LPARAM);
-        EnumWindows(Some(noter_fenetre), &raw mut m.fenetres as LPARAM);
-    }
+    let mut m = Monde { ecrans: ecrans(), ..Monde::default() };
+    unsafe { EnumWindows(Some(noter_fenetre), &raw mut m.fenetres as LPARAM) };
     m.fenetres.retain(|f| f.id != soi);
-    let devant = unsafe { GetForegroundWindow() };
-    m.plein_ecran = !devant.is_null()
-        && !est_le_fond(devant)
-        && cadre(devant).is_some_and(|c| m.ecrans.iter().any(|e| e.cadre == c));
+    m.plein_ecran = couvre(&m.ecrans);
     m
+}
+
+fn ecrans() -> Vec<Ecran> {
+    let mut ecrans: Vec<Ecran> = vec![];
+    unsafe {
+        EnumDisplayMonitors(std::ptr::null_mut(), std::ptr::null(), Some(noter_ecran), &raw mut ecrans as LPARAM)
+    };
+    ecrans
+}
+
+/// La fenêtre au premier plan couvre-t-elle tout un écran ?
+fn couvre(ecrans: &[Ecran]) -> bool {
+    let devant = unsafe { GetForegroundWindow() };
+    !devant.is_null() && !est_le_fond(devant) && cadre(devant).is_some_and(|c| ecrans.iter().any(|e| e.cadre == c))
+}
+
+/// Un jeu, une vidéo ou une présentation.
+pub fn plein_ecran() -> bool {
+    couvre(&ecrans())
 }
 
 /// Entre deux lectures complètes : seulement où sont les fenêtres déjà connues.

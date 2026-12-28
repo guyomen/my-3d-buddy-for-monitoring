@@ -1,23 +1,45 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 //! La vigie de bureau : un personnage flottant qui surveille le PC.
+mod annonces;
+mod bilan;
 mod capteurs;
 mod config;
 mod ecran;
 mod etat;
 mod fenetres;
 mod led;
+mod maj;
 mod memoire;
+mod minuteur;
 mod modeles;
 mod moniteur;
 mod phrases;
 mod promenade;
+mod reglages;
 
 use tauri::Manager;
 
+/// `--essai dossier` : une seconde vigie, avec ses propres réglages, à côté de la vraie. Absent de la version publiée.
+fn dossier_d_essai(arguments: &[String]) -> Option<std::path::PathBuf> {
+    let place = arguments.iter().position(|a| a == "--essai").filter(|_| cfg!(debug_assertions))?;
+    arguments.get(place + 1).map(Into::into)
+}
+
 fn main() {
-    tauri::Builder::default()
-        // Relancée alors qu'elle tourne déjà (peut-être cachée) : elle se montre
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| fenetres::montrer(app)))
+    let arguments: Vec<String> = std::env::args().collect();
+    let essai = dossier_d_essai(&arguments);
+    let mut vigie = tauri::Builder::default();
+    if essai.is_none() {
+        // Relancée alors qu'elle tourne déjà : elle transmet ce qu'on lui demande, ou se montre si on l'avait cachée
+        vigie = vigie.plugin(tauri_plugin_single_instance::init(|app, arguments, _| {
+            if annonces::est_commande(&arguments) {
+                annonces::executer(app, &arguments);
+            } else {
+                fenetres::montrer(app);
+            }
+        }));
+    }
+    vigie
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
         .invoke_handler(tauri::generate_handler![
             fenetres::etat,
@@ -31,16 +53,27 @@ fn main() {
             fenetres::menu
         ])
         .on_menu_event(|app, e| fenetres::choix(app, e.id().as_ref()))
-        .setup(|app| {
-            let dossier = app.path().config_dir()?.join("Vigie");
+        .setup(move |app| {
+            if essai.is_none() && annonces::est_commande(&arguments) {
+                std::process::exit(0); // aucune vigie ouverte : on l'a peut-être quittée exprès
+            }
+            let dossier = match essai {
+                Some(dossier) => dossier,
+                None => app.path().config_dir()?.join("Vigie"),
+            };
             let (cfg, erreur) = config::charger(&dossier);
             let moniteur = moniteur::Moniteur::new(cfg.clone(), Box::new(memoire::Windows::new()));
             app.manage(moniteur.vue.clone());
             if cfg.led.active {
                 led::demarrer(cfg.clone(), moniteur.vue.clone());
             }
+            let vue = moniteur.vue.clone();
             moniteur.demarrer();
             fenetres::installer(app, dossier, erreur)?;
+            annonces::demarrer(app.handle());
+            annonces::executer(app.handle(), &arguments);
+            bilan::demarrer(vue.clone());
+            minuteur::demarrer(vue);
             Ok(())
         })
         .run(tauri::generate_context!())

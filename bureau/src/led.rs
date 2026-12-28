@@ -3,7 +3,7 @@
 //! Chaque couleur part avec « live=1 » : la station la garde en mémoire vive et l'éteint seule après 10 s sans nouvelles
 //! (vigie fermée, PC en veille). La vigie ne prend qu'une LED éteinte : la quitter la rend donc telle qu'elle était. Une
 //! couleur ou un effet choisi à la main n'est pas « live », c'est ainsi qu'on le reconnaît et qu'on n'y touche pas.
-use crate::{capteurs, config::Config, etat::Etat, moniteur::Vue};
+use crate::{annonces, capteurs, config::Config, etat::Etat, moniteur::Vue};
 use serde::Deserialize;
 use std::net::{SocketAddr, ToSocketAddrs};
 use std::time::{Duration, Instant};
@@ -13,6 +13,7 @@ type Rgb = [u8; 3];
 const CHALEUR: [Rgb; 4] = [[0, 0, 255], [0, 255, 0], [255, 255, 0], [255, 0, 0]]; // bleu, vert, jaune, rouge
 const TROP_CHAUD: Rgb = [255, 0, 255]; // mauve
 const PLEIN: Rgb = [255; 3]; // blanc : un problème de mémoire ou de disque, pas de chaleur
+const ANNONCE: Rgb = [0, 255, 255]; // cyan : le personnage a quelque chose à dire
 const NOIR: Rgb = [0; 3];
 const PAUSE: f64 = 5.0; // secondes avant de regarder si une LED prise par quelqu'un d'autre est libre
 const ATTENTE_MAX: f64 = 60.0; // secondes entre deux essais quand la station est éteinte
@@ -47,6 +48,14 @@ fn choisir(etat: &Etat, chaleur: Option<usize>) -> Option<Signal> {
         (1, false) => Signal { gravite: 1, couleurs: [chaleur.unwrap_or(NOIR), PLEIN], durees: [4, 1] },
         _ => Signal { gravite: 2, couleurs: [if chaud { TROP_CHAUD } else { PLEIN }, NOIR], durees: [1, 1] },
     })
+}
+
+/// Une annonce clignote, sauf pendant une alerte. Gravité 0 : une LED éteinte à la main le reste.
+fn avec_annonce(signal: Option<Signal>, annonce: bool) -> Option<Signal> {
+    if !annonce || signal.is_some_and(|s| s.gravite > 1) {
+        return signal;
+    }
+    Some(Signal { gravite: signal.map_or(0, |s| s.gravite), couleurs: [ANNONCE, NOIR], durees: [1, 1] })
 }
 
 /// Réponse de la station à toutes les requêtes. `timeout` : secondes avant l'extinction d'une couleur « live ».
@@ -153,7 +162,7 @@ pub fn demarrer(cfg: Config, vue: Vue) {
         let debut = Instant::now();
         loop {
             let (i, t) = (vue.instantane(), debut.elapsed());
-            if let Some(signal) = choisir(&i.etat, i.chaleur) {
+            if let Some(signal) = avec_annonce(choisir(&i.etat, i.chaleur), annonces::eclat()) {
                 let couleur = signal.a(t.as_secs()).map(|c| (f64::from(c) * intensite).round() as u8);
                 station.montrer(signal.gravite, couleur, t.as_secs_f64());
             }
@@ -194,6 +203,15 @@ mod tests {
         // Le mauve attend que l'humeur passe à « attention »
         assert_eq!(choisir(&Etat::simple("tranquille"), Some(3)), Some(Signal::fixe(0, ROUGE)));
         assert_eq!(choisir(&Etat::simple("deconnecte"), None), None);
+    }
+
+    #[test]
+    fn une_annonce_clignote_sauf_pendant_une_alerte() {
+        let couleurs = |etat: &Etat, annonce| avec_annonce(choisir(etat, Some(0)), annonce).map(|s| [s.a(0), s.a(1)]);
+        assert_eq!(couleurs(&Etat::simple("tranquille"), true), Some([ANNONCE, NOIR]));
+        assert_eq!(couleurs(&Etat::simple("tranquille"), false), Some([BLEU; 2]));
+        assert_eq!(couleurs(&probleme("ram", 2), true), Some([PLEIN, NOIR]));
+        assert_eq!(avec_annonce(None, true).unwrap().gravite, 0); // même sans capteurs
     }
 
     /// Une fausse station : mêmes réponses que le firmware, sans l'extinction automatique.

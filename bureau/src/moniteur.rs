@@ -20,7 +20,7 @@ pub struct Instantane {
     #[serde(flatten)]
     pub etat: Etat,
     pub chaleur: Option<usize>,
-    mesures: Mesures,
+    pub mesures: Mesures,
     releve: Option<Releve>,
     phrase: String,
     /// Problème de mémoire : les deux programmes qui en prennent le plus.
@@ -50,7 +50,7 @@ struct Partage {
 
 #[derive(Clone)]
 pub struct Vue {
-    cfg: Config,
+    cfg: Arc<Mutex<Config>>,
     partage: Arc<Mutex<Partage>>,
 }
 
@@ -59,12 +59,17 @@ impl Vue {
         self.partage.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// Les réglages du moment : à relire à chaque tour, sans les garder.
+    pub fn cfg(&self) -> Config {
+        self.cfg.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
     pub fn instantane(&self) -> Instantane {
         self.ouvrir().dernier.clone()
     }
 
     pub fn historique(&self) -> Historique {
-        let c = &self.cfg.capteurs;
+        let c = self.cfg().capteurs;
         Historique {
             intervalle: c.intervalle,
             duree: c.historique * 60.0,
@@ -111,7 +116,7 @@ impl Moniteur {
             age_programmes: DUREE_PROGRAMMES,
             surveillant: Surveillant::new(&cfg),
             chaleur: Chaleur::new(cfg.clone()),
-            vue: Vue { cfg, partage },
+            vue: Vue { cfg: Arc::new(Mutex::new(cfg)), partage },
             precedent: None,
             age_releve: 0.0,
             echecs: 0,
@@ -122,9 +127,10 @@ impl Moniteur {
     }
 
     pub fn noter(&mut self, lecture: Result<Releve, String>) {
+        let intervalle = self.vue.cfg().capteurs.intervalle;
         if let Ok(releve) = &lecture {
             let fige = self.precedent.as_ref() == Some(releve);
-            self.age_releve = if fige { self.age_releve + self.vue.cfg.capteurs.intervalle } else { 0.0 };
+            self.age_releve = if fige { self.age_releve + intervalle } else { 0.0 };
             self.precedent = Some(releve.clone());
         }
         match lecture {
@@ -132,7 +138,7 @@ impl Moniteur {
             Ok(releve) => {
                 self.echecs = 0;
                 let mesures = capteurs::mesures(&releve);
-                self.age_programmes += self.vue.cfg.capteurs.intervalle;
+                self.age_programmes += intervalle;
                 if self.age_programmes >= DUREE_PROGRAMMES {
                     (self.programmes, self.age_programmes) = (self.systeme.programmes(), 0.0);
                 }
@@ -153,19 +159,18 @@ impl Moniteur {
     }
 
     fn perdre_les_capteurs(&mut self) {
-        self.surveillant = Surveillant::new(&self.vue.cfg);
+        self.surveillant = Surveillant::new(&self.vue.cfg());
         self.publier(Etat::simple("deconnecte"), Mesures::new(), None);
     }
 
     fn publier(&mut self, etat: Etat, mesures: Mesures, releve: Option<Releve>) {
-        let sujet = phrases::sujet(&etat);
-        self.age_phrase += self.vue.cfg.capteurs.intervalle;
+        let (sujet, c) = (phrases::sujet(&etat), self.vue.cfg().capteurs);
+        self.age_phrase += c.intervalle;
         if sujet != self.sujet || self.age_phrase >= DUREE_PHRASE || phrases::dire(self.modele, &mesures).is_none() {
             self.modele = phrases::choisir(&sujet, &mesures, self.modele);
             (self.sujet, self.age_phrase) = (sujet, 0.0);
         }
         let (t, phrase) = (maintenant(), phrases::dire(self.modele, &mesures).unwrap_or_default());
-        let c = &self.vue.cfg.capteurs;
         let place = ((c.historique * 60.0 / c.intervalle).round() as usize).max(2);
         let gourmands = etat.problemes.first().and_then(|p| memoire::gourmands(&self.programmes, p.mesure));
         let programmes = self.programmes.clone();
@@ -182,7 +187,7 @@ impl Moniteur {
 
     pub fn demarrer(mut self) {
         std::thread::spawn(move || {
-            let c = self.vue.cfg.capteurs.clone();
+            let c = self.vue.cfg().capteurs;
             // Une seule fois : si on le ferme ensuite, c'est voulu
             if capteurs::lire(&c.url).is_err() {
                 capteurs::lancer();
