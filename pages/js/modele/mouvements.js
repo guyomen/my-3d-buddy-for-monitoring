@@ -5,7 +5,7 @@ import { APPUI, TAU, flot, v3 } from "./squelette.js";
 
 const { smoothstep, degToRad: rad } = MathUtils;
 const { lerp } = MathUtils;
-export const DUREE_HISSE = 1.1;                               // la même que dans promenade.rs
+const DUREE_HISSE = 1.1;                               // la même que dans promenade.rs
 const bosse = (t, debut, duree) => { const u = (t - debut) / duree; return u > 0 && u < 1 ? 4 * u * (1 - u) : 0; };
 const tendu = (t) => { const u = t % 2.4; return smoothstep(u, 1.2, 1.4) * (1 - smoothstep(u, 2.1, 2.4)); };          // le doigt accusateur : 0 levé, 1 pointé vers vous
 

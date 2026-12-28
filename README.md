@@ -251,7 +251,7 @@ L'application est dans `vigie/` : du Rust, et [Tauri](https://v2.tauri.app/) pou
 
 ## Tests
 
-`cargo test` et `cargo clippy --all-targets`, dans `vigie/`.
+`cargo test` et `cargo clippy --all-targets`, dans `vigie/`. Pour les pages : `node --test vigie/pages.test.mjs`.
 
 GitHub les relance à chaque envoi (`.github/workflows/ci.yml`). Pour publier une version : changez son numéro dans
 `vigie/Cargo.toml`, lancez les tests (ils mettent à jour `Cargo.lock`), puis envoyez le tag,

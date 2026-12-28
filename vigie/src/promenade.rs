@@ -13,6 +13,10 @@ const ARRET: f64 = 0.4; // à quelle distance de la souris il s'arrête, et repa
 const DEPART: f64 = 0.6;
 const REGARD: f64 = 0.8; // avant de s'asseoir, il regarde où
 const DUREE_HISSE: f64 = 1.1; // la même que dans mouvements.js
+// Des ressorts, en hertz : les mêmes que dans corps.js et mouvements.js, pour que la fenêtre et la pose changent ensemble
+const VIVACITE_ASSISE: f64 = 0.7;
+const VIVACITE_CAP: f64 = 1.8;
+const VIVACITE_MARCHE: f64 = 3.0;
 const PESANTEUR: f64 = 9.0;
 const CHUTE_MAX: f64 = 7.0;
 const PORTEE: f64 = 2.2; // le plus long saut à plat
@@ -229,11 +233,11 @@ pub struct Promeneur {
     /// Où était l'appui au pas précédent.
     origine: (f64, f64),
     precedent: Option<Id>,
-    /// 0 debout, 1 assis ; même fréquence que dans corps.js.
+    /// 0 debout, 1 assis.
     assise: Ressort,
-    /// 0 arrêté, 1 à pleine allure ; même fréquence que la marche, dans mouvements.js.
+    /// 0 arrêté, 1 à pleine allure.
     elan: Ressort,
-    /// Vers où il est tourné ; même fréquence que dans corps.js. En se tournant, il avance moins vite à l'écran.
+    /// Vers où il est tourné. En se tournant, il avance moins vite à l'écran.
     cap: Ressort,
     /// Lâché un peu à côté du rebord, il y glisse au lieu d'y sauter.
     ecart: Ressort,
@@ -441,15 +445,15 @@ impl Promeneur {
     }
 
     pub fn pas(&mut self, dt: f64, monde: &Monde, g: &Gabarit, moment: Moment) -> Option<Farce> {
-        self.assise.pas(if matches!(self.etat, Etat::Assis { .. }) { 1.0 } else { 0.0 }, 0.7, dt);
+        self.assise.pas(if matches!(self.etat, Etat::Assis { .. }) { 1.0 } else { 0.0 }, VIVACITE_ASSISE, dt);
         self.ecart.pas(0.0, 1.2, dt);
         match self.etat {
-            Etat::Marche { .. } => self.elan.pas(1.0, 3.0, dt),
-            Etat::Debout { .. } => self.elan.pas(0.0, 3.0, dt),
+            Etat::Marche { .. } => self.elan.pas(1.0, VIVACITE_MARCHE, dt),
+            Etat::Debout { .. } => self.elan.pas(0.0, VIVACITE_MARCHE, dt),
             _ => self.elan = Ressort::default(),
         }
         let cap = if matches!(self.etat, Etat::Marche { .. }) { CAP * f64::from(self.sens) } else { 0.0 };
-        self.cap.pas(cap, 1.8, dt);
+        self.cap.pas(cap, VIVACITE_CAP, dt);
         if self.mode == Mode::Simple || monde.ecrans.is_empty() || g.taille < 1.0 {
             return None;
         }

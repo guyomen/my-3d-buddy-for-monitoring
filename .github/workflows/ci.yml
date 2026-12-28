@@ -19,6 +19,7 @@ jobs:
         working-directory: vigie
       - run: cargo clippy --locked --all-targets -- -D warnings
         working-directory: vigie
+      - run: node --test vigie/pages.test.mjs
 
   release:
     if: github.ref_type == 'tag'

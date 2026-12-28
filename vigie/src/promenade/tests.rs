@@ -19,6 +19,16 @@ fn passer(p: &mut Promeneur, monde: &Monde, secondes: f64) {
 }
 
 #[test]
+fn la_page_joue_au_meme_rythme() {
+    let mouvements = include_str!("../../../pages/js/modele/mouvements.js").replace("\r\n", "\n");
+    assert!(mouvements.contains(&format!("const DUREE_HISSE = {DUREE_HISSE};")));
+    assert!(mouvements.contains(&format!("  marche: {{\n    f: {VIVACITE_MARCHE}, cap: {CAP},")));
+    let corps = include_str!("../../../pages/js/modele/corps.js");
+    assert!(corps.contains(&format!("this.assise = new Ressort(0, {VIVACITE_ASSISE}, 1);")));
+    assert!(corps.contains(&format!("this.cap = new Ressort(0, {VIVACITE_CAP}, 1);")));
+}
+
+#[test]
 fn simple_ne_bouge_pas() {
     let mut p = promeneur(Mode::Simple, 700.0, 500.0);
     passer(&mut p, &bureau(vec![]), 60.0);

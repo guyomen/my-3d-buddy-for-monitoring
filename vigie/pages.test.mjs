@@ -1,0 +1,63 @@
+// Les parties des pages qui n'ont besoin ni d'un navigateur ni de l'application : node --test vigie/pages.test.mjs
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { creerBulle } from "../pages/js/bulle.js";
+import { creerCaresse } from "../pages/js/caresse.js";
+import { morceaux } from "../pages/js/courbes.js";
+import { debit, degres, ghz, go, goSur, insecable } from "../pages/js/format.js";
+import { humeurDe } from "../pages/js/humeurs.js";
+import { syllabes } from "../pages/js/sons.js";
+
+test("les valeurs s'écrivent en français", () => {
+  const lus = [degres(58.4), degres(null), ghz(4250), go(7.25), go(931), goSur(11.8, 32), goSur(null, 32), debit(2048), debit(3 * 1024 ** 2)];
+  assert.deepEqual(lus.map((t) => t.replaceAll("\u00a0", " ")), ["58 °C", "—", "4,3 GHz", "7,3 Go", "931 Go", "11,8 / 32,0 Go", "—", "2 Ko/s", "3,0 Mo/s"]);
+  assert.equal(insecable("Ça va ? 12 Go !"), "Ça va\u00a0? 12\u00a0Go\u00a0!");
+});
+
+test("une caresse est un aller-retour, pas un passage", () => {
+  const passer = (positions) => { const caresse = creerCaresse(); return positions.map((x, i) => caresse(x, 0, i * 100)); };
+  assert.ok(!passer([0, 20, 40, 60, 80]).includes(true));
+  assert.ok(passer([0, 20, 0, 20]).includes(true));
+  assert.ok(!passer([0, 3, 0, 3, 0, 3]).includes(true));         // la main tremble
+  // Tant qu'elle dure, une réaction toutes les 3 secondes
+  const longue = passer(Array.from({ length: 60 }, (_, i) => (i % 2) * 20));
+  assert.equal(longue.filter(Boolean).length, 2);
+});
+
+test("la voix suit les syllabes", () => {
+  assert.deepEqual(syllabes("Coucou, ça va ?"), ["cou", "cou", ",", "ca", "va", ","]);
+  assert.deepEqual(syllabes("12 °C"), ["te", "te"]);
+  assert.equal(syllabes("la ".repeat(100)).length, 36);
+});
+
+test("une veille du PC coupe la courbe", () => {
+  const points = [{ t: 0, a: 1 }, { t: 2, a: 2 }, { t: 4 }, { t: 6, a: 3 }, { t: 100, a: 4 }];
+  assert.deepEqual(morceaux(points, "a", 6).map((m) => m.map((p) => p.a)), [[1, 2], [3], [4]]);
+});
+
+test("l'humeur dit si c'est la chaleur ou la place", () => {
+  const etat = (mesure) => ({ etat: "alerte", problemes: [{ mesure, niveau: 2 }], mesures: { cpu_charge: 40, gpu_charge: 90 }, chaleur: 2, personnage: "miku" });
+  const chaud = humeurDe(etat("gpu_point_chaud")), plein = humeurDe(etat("disque_espace"));
+  assert.deepEqual([chaud.cause, chaud.chaleur, chaud.energie], ["chaleur", 4, 0.9]);
+  assert.deepEqual([plein.cause, plein.chaleur], ["place", 2]);
+});
+
+test("dans la bulle, le plus important passe devant", () => {
+  const elements = {};
+  globalThis.document = { getElementById: (id) => (elements[id] ??= { style: {}, offsetTop: 10 }) };
+  const bulle = creerBulle(), etat = { phrase: "Tout va bien.", mesures: {} };
+  const lire = (erreur = null) => { bulle.afficher(etat, etat.phrase, erreur); return elements.bulle.hidden ? null : elements.phrase.textContent; };
+  assert.equal(lire(), null);
+  bulle.survol = true;
+  assert.equal(lire(), "Tout va bien.");
+  bulle.dire("calin", "Hihi", 1000);
+  assert.equal(lire(), "Hihi");
+  bulle.dire("annonce", "Les pâtes", 1000);
+  bulle.dire("excuse", "Oups", 1000);
+  assert.equal(lire(), "Les pâtes");
+  assert.equal(lire("config.toml"), "config.toml");
+  bulle.taire("annonce");
+  assert.equal(lire(), "Oups");
+  bulle.dire("excuse", "Déjà dit", -1);                          // son temps est passé
+  assert.equal(lire(), "Hihi");
+});
