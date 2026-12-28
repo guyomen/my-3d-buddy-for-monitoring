@@ -2,19 +2,17 @@ Un petit personnage flotte sur votre bureau et surveille le PC : températures, 
 
 ### Nouveau
 
-- **Corrigé** : après un geste trop vif, on ne pouvait plus la déplacer sans la relancer. Toutes les versions d'avant sont touchées.
-- **Une seule commande pour la faire parler et jouer** : `vigie.exe --action danser "Bravo !"`, ou `--action dire "Bravo !"` pour le texte seul. Elle remplace `--dire`, qui n'existe plus : changez-la dans vos scripts.
-- **Dans un terminal**, `vigie.exe --help` donne tout ce qu'on peut lui demander, avec chaque action, et `vigie.exe --version` la version installée.
-- **Le projet est sous licence MIT** : tout reste permis, en gardant le nom de l'auteur.
+- **Du son** : elle fait « dring » quand un minuteur sonne, joue quelques notes quand le PC a un problème, et babille ce qu'elle a à dire avec une petite voix de jeu vidéo. Pendant un jeu en plein écran, seuls les minuteurs et les alertes sonnent. Les sons et la voix se coupent séparément : clic droit, *Réglages…*, *Sons*.
+- **Le mode Tête**, pour les modèles 3D : accoudé à la barre des tâches, une main qui pend, il ne montre que sa tête et ses épaules. À la souris, il glisse le long de la barre.
+- **Plus de tailles** : de 50 à 300 %, et chaque personnage garde la sienne.
+- **Lancée contre un bord**, elle se fâche en retombant.
+- **Corrigé** : son menu et ses réglages ne passent plus derrière elle, et la lancer n'est plus pris pour une caresse.
 
-Et depuis la 1.1.0 :
+Et depuis la 1.2.0 :
 
-- **Elle vous parle** : des minuteurs (clic droit, *Minuteur*), le bilan de vos parties en plein écran, un rappel de pause si vous voulez, et un mot quand une nouvelle version sort.
-- **D'autres programmes peuvent la faire parler et jouer** : `vigie.exe --action danser "La compilation est finie"`. Quinze actions pour les modèles 3D, de *danser* à *réprimander* : [la liste](https://github.com/guyomen/my-3d-buddy-for-monitoring#depuis-un-autre-programme).
-- **Une fenêtre des réglages** : clic droit, *Réglages…*. Les seuils, la LED et les annonces changent sans relancer la vigie.
-- **Caressez-la** par quelques allers-retours de la souris, même pendant sa sieste. En promenade, vous pouvez aussi la lancer : elle rebondit.
-- **La lueur des modèles 3D se désactive**, dans *Modèle 3D*, et le menu est mieux rangé.
-- **Corrigé** : certains modèles 3D rétrécissaient en levant les bras.
+- **Une seule commande pour la faire parler et jouer** : `vigie.exe --action danser "Bravo !"`, ou `--action dire "Bravo !"` pour le texte seul. Elle remplace `--dire`, qui n'existe plus : [la liste des actions](https://github.com/guyomen/my-3d-buddy-for-monitoring#depuis-un-autre-programme).
+- **Dans un terminal**, `vigie.exe --help` donne tout ce qu'on peut lui demander, et `vigie.exe --version` la version installée.
+- **Corrigé** en 1.2.1 : après un geste trop vif, on ne pouvait plus la déplacer sans la relancer.
 
 ### Installer
 
