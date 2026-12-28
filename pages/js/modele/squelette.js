@@ -151,7 +151,7 @@ export function mesurer(vrm) {
   const largeur = new Float32Array(N), avancee = new Float32Array(N).fill(-1), relief = new Float32Array(N).fill(-1);
   const visage = [], cheveuxHaut = [];
   let sommet = 0, manche = 0;
-  const osCuisse = h.getRawBoneNode('leftUpperLeg'), dessous = [], tranches = [[], [], [], []], osPied = ['leftFoot', 'leftToes'].map((n) => h.getRawBoneNode(n)), semelle = [];
+  const osCuisse = h.getRawBoneNode('leftUpperLeg'), morceaux = new Map(), osPied = ['leftFoot', 'leftToes'].map((n) => h.getRawBoneNode(n)), semelle = [];
   const p = new V3(), si = new THREE.Vector4(), sw = new THREE.Vector4();
   vrm.scene.traverse((o) => {
     if (!o.isMesh || !o.geometry.attributes.position) return;
@@ -165,8 +165,8 @@ export function mesurer(vrm) {
         os = sw.x >= sw.y && sw.x >= sw.z && sw.x >= sw.w ? si.x : sw.y >= sw.z && sw.y >= sw.w ? si.y : sw.z >= sw.w ? si.z : si.w;
         r = regions[os];
         if (o.skeleton.bones[os] === osCuisse) {
-          dessous.push(cuisse.z - p.z);
-          tranches[Math.floor((cuisse.y - p.y) / m.J1 * 5)]?.push(cuisse.z - p.z);       // sans le genou, qui se plie
+          if (!morceaux.has(o)) morceaux.set(o, [[], [], [], []]);
+          morceaux.get(o)[Math.floor((cuisse.y - p.y) / m.J1 * 5)]?.push(cuisse.z - p.z);       // sans le genou, qui se plie
         }
         if (osPied.includes(o.skeleton.bones[os]) && p.y < cheville.y * 0.7) semelle.push(p.z - cheville.z);
       }
@@ -193,12 +193,14 @@ export function mesurer(vrm) {
   m.relief = lire(relief, 0);                                  // comme avancee, mais avec la tête, les cheveux et toute la largeur
   m.manche = Math.min(manche, m.B * 0.22);
   m.sommet = sommet || tete.y * 1.3;
-  // Assise, l'arrière de la cuisse devient le dessous : c'est lui qui touche le siège
-  m.epaisseur = clamp(dessous.sort((a, q) => a - q)[Math.floor(dessous.length * 0.9)] ?? 0, m.J1 * 0.12, m.J1 * 0.6);
-
-  // Le siège : là où la cuisse est la plus épaisse, sinon elle s'enfonce dans le bord. Assise, le bassin descend aussi un peu
-  const plusBas = Math.max(...tranches.map((d) => d.sort((a, q) => a - q)[Math.floor(d.length * 0.97)] ?? 0));
-  m.siege = cuisse.y - clamp(plusBas, m.epaisseur, m.J1 * 0.6) - 0.02 * m.J1;
+  // Assise, l'arrière de la cuisse devient le dessous : c'est lui qui touche le siège, là où elle est la plus épaisse. Un pan de veste
+  // ou de jupe est parfois attaché aux cuisses : seul compte ce qui est près du corps, sinon elle flotterait
+  const rang = (d, k) => d.sort((a, q) => a - q)[Math.floor((d.length - 1) * k)] ?? 0;
+  const couches = [...morceaux.values()].filter((t) => t.filter((d) => d.length).length > 1)
+    .map((t) => ({ points: t.flat(), bas: Math.max(...t.map((d) => rang(d, 0.97))) })).filter((c) => c.bas > m.J1 * 0.12);
+  const corps = Math.min(...couches.map((c) => c.bas)), serrees = couches.filter((c) => c.bas <= 1.4 * corps);
+  m.epaisseur = clamp(rang(serrees.flatMap((c) => c.points), 0.9), m.J1 * 0.12, m.J1 * 0.6);
+  m.siege = cuisse.y - clamp(Math.max(...serrees.map((c) => c.bas)), m.epaisseur, m.J1 * 0.6) - 0.02 * m.J1;
 
   // Le pas, en hauteurs de personnage, d'après ses jambes : de petites jambes font de petits pas, plus vifs
   semelle.sort((a, q) => a - q);
