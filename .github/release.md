@@ -2,13 +2,12 @@ Un petit personnage flotte sur votre bureau et surveille le PC : températures, 
 
 ### Nouveau
 
-- **Cinq modes pour les modèles 3D**, par un clic droit, *Mode* :
-  - *Simple* : il reste où on le met, comme avant ;
-  - *Sur fenêtre* : il s'assoit sur la fenêtre où on le pose, et la suit ;
-  - *Suis-moi* : il marche vers la souris et s'arrête à côté ;
-  - *Aventure* : il se promène, saute d'une fenêtre à l'autre, les escalade, et s'assoit quand l'envie lui prend ;
-  - *Chipie* : l'aventure, plus une bêtise de temps en temps. Il réduit ou pousse une fenêtre, mais ne ferme jamais rien.
-- **La mémoire a sa courbe** : la RAM et la mémoire de la carte graphique, avec les autres mesures.
+- **Elle vous parle** : des minuteurs (clic droit, *Minuteur*), le bilan de vos parties en plein écran, un rappel de pause si vous voulez, et un mot quand une nouvelle version sort.
+- **D'autres programmes peuvent la faire parler et jouer** : `vigie.exe --action danser --dire "La compilation est finie"`. Quinze actions pour les modèles 3D, de *danser* à *réprimander* : [la liste](https://github.com/guyomen/my-3d-buddy-for-monitoring#depuis-un-autre-programme).
+- **Une fenêtre des réglages** : clic droit, *Réglages…*. Les seuils, la LED et les annonces changent sans relancer la vigie.
+- **Caressez-la** par quelques allers-retours de la souris, même pendant sa sieste. En promenade, vous pouvez aussi la lancer : elle rebondit.
+- **La lueur des modèles 3D se désactive**, dans *Modèle 3D*, et le menu est mieux rangé.
+- **Corrigé** : certains modèles 3D rétrécissaient en levant les bras.
 
 ### Installer
 
