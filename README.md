@@ -138,7 +138,7 @@ Clic droit, *Modèle 3D*. Les dessins, eux, restent où on les met.
 
 - **Simple** : il reste où on le met.
 - **Tête** : on ne voit que sa tête et ses épaules. Il s'accoude à la barre des tâches, une main qui pend devant, et ne joue que
-  ses expressions.
+  ses expressions. À la souris, il glisse le long de la barre, sans la quitter.
 - **Sur fenêtre** : posez-le sur le bord d'une fenêtre, ou sur la barre des tâches. Il s'y assoit, et la suit quand elle bouge.
 - **Suis-moi** : il marche vers la souris et s'arrête à côté.
 - **Aventure** : il se promène, saute d'une fenêtre à l'autre, les escalade, et s'assoit quand l'envie lui prend.

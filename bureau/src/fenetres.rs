@@ -562,8 +562,9 @@ fn suivre(f: WebviewWindow, fichier: PathBuf, mut ecrite: (i32, i32)) -> tauri::
             }
             let tenue = *f.state::<Bureau>().tenue.lock().unwrap_or_else(|e| e.into_inner());
             let appuye = appuye || tenue.is_some();
-            promenade.avancer(&f, dt, cadre, echelle, tenue.is_some(), appuye, dessus && regard < 3.0, souris);
-            if let Some((dx, dy)) = tenue {
+            promenade.avancer(&f, dt, cadre, echelle, tenue, appuye, dessus && regard < 3.0, souris);
+            // Accoudé, il s'est déjà placé lui-même, le long de la barre des tâches
+            if let Some((dx, dy)) = tenue.filter(|_| !promenade.promeneur.actif()) {
                 ecran::placer(fenetre, souris.x - dx, souris.y - dy);
             }
             // Bouton enfoncé : un déplacement est en cours (d'elle, ou de quelque chose qui passe au-dessus)
@@ -638,11 +639,12 @@ impl Promenade {
         dt: f64,
         cadre: RECT,
         echelle: f64,
-        tenue: bool,
+        prise: Option<(i32, i32)>,
         appuye: bool,
         retenu: bool,
         souris: POINT,
     ) {
+        let tenue = prise.is_some();
         self.trace.noter(dt, souris.x.into(), souris.y.into());
         let bureau = f.state::<Bureau>();
         let mode = bureau.choix.lock().unwrap_or_else(|e| e.into_inner()).mode();
@@ -680,7 +682,12 @@ impl Promenade {
             }
         }
         // On la prend à la souris, puis on la lâche
-        if tenue != self.porte {
+        if mode == Mode::Tete {
+            self.porte = tenue;
+            if let Some((dx, _)) = prise {
+                p.glisser(f64::from(souris.x - dx) + f64::from(cadre.right - cadre.left) / 2.0, &self.monde, &g);
+            }
+        } else if tenue != self.porte {
             self.porte = tenue;
             if tenue {
                 p.saisir();

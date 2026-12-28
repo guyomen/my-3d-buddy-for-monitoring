@@ -440,6 +440,18 @@ impl Promeneur {
         (self.cogne, self.fache) = (false, false);
     }
 
+    /// Accoudé, on ne le soulève pas : il glisse le long de la barre des tâches, d'un écran à l'autre s'il le faut.
+    pub fn glisser(&mut self, x: f64, monde: &Monde, g: &Gabarit) {
+        let loin = |a: &Appui| ((a.gauche - x).max(x - a.droite).max(0.0), (a.y - self.y).abs());
+        let sols = monde.appuis(g.taille).into_iter().filter(|a| matches!(a.id, Id::Sol(_)));
+        let Some(sol) = sols.min_by(|a, b| loin(a).partial_cmp(&loin(b)).unwrap_or(std::cmp::Ordering::Equal)) else {
+            return;
+        };
+        self.x = x.clamp(sol.gauche, sol.droite);
+        self.poser(sol, monde);
+        self.etat = Etat::Debout { reste: 1.0 };
+    }
+
     pub fn lacher(&mut self, monde: &Monde, g: &Gabarit) {
         self.etat = Etat::Libre;
         match self.mode {
@@ -1299,9 +1311,21 @@ mod tests {
             passer(&mut p, &monde, 10.0);
             assert!(p.au_sol() && matches!(p.etat, Etat::Debout { .. }), "{:?}", p.etat);
         }
-        // On la lance : elle rebondit, puis proteste
-        lancer(&mut p, &monde, (9000.0, -3000.0));
-        assert!(p.au_sol() && p.se_fache());
+        // On la déplace : elle glisse sans quitter la barre, ni sortir de l'écran
+        for (x, attendu) in [(300.0, 300.0), (-500.0, 0.0), (5000.0, 1920.0)] {
+            p.glisser(x, &monde, &G);
+            passer(&mut p, &monde, 0.1);
+            assert_eq!((p.x, p.y), (attendu, 1032.0));
+            assert!(p.au_sol() && p.pret(), "{:?}", p.etat);
+        }
+        // Un deuxième écran à droite, plus bas : elle passe sur sa barre
+        let mut monde = monde;
+        monde
+            .ecrans
+            .push(Ecran { cadre: cadre(1920.0, 200.0, 3840.0, 1280.0), travail: cadre(1920.0, 200.0, 3840.0, 1232.0) });
+        p.glisser(2500.0, &monde, &G);
+        passer(&mut p, &monde, 0.1);
+        assert_eq!((p.x, p.y), (2500.0, 1232.0));
     }
 
     #[test]
