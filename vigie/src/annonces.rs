@@ -1,9 +1,10 @@
 //! Ce qu'on fait dire ou jouer au personnage : `Vigie.exe --action danser "…"`, un minuteur, le bilan d'une partie… Une
 //! annonce à la fois.
+use crate::commun::ouvrir;
 use crate::{ecran, fenetres, minuteur};
 use std::collections::VecDeque;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -68,10 +69,6 @@ static ECLAT: Mutex<Option<Instant>> = Mutex::new(None);
 /// Une action attend ou se joue : la promenade s'arrête dès qu'elle peut, puis dit si elle est prête. Voir fenetres.rs.
 static EN_SCENE: AtomicBool = AtomicBool::new(false);
 static PRETE: AtomicBool = AtomicBool::new(true);
-
-fn ouvrir<T>(verrou: &'static Mutex<T>) -> MutexGuard<'static, T> {
-    verrou.lock().unwrap_or_else(|e| e.into_inner())
-}
 
 /// Peut venir de n'importe quel programme : sur une ligne, et pas trop long.
 fn nettoyer(texte: &str) -> String {
@@ -213,7 +210,7 @@ pub fn est_commande(arguments: &[String]) -> bool {
     arguments.iter().any(|a| COMMANDES.contains(&a.as_str()))
 }
 
-pub fn executer(app: &AppHandle, arguments: &[String]) {
+pub fn executer(arguments: &[String]) {
     match comprendre(arguments) {
         Some(Commande::Action(demande, texte)) => {
             let (action, quand) = (mouvement(&demande), Quand::Aussitot);
@@ -222,7 +219,7 @@ pub fn executer(app: &AppHandle, arguments: &[String]) {
                 annoncer(&inconnue(&demande), quand);
             }
         }
-        Some(Commande::Minuteur(minutes, texte)) => minuteur::lancer(app, minutes, &texte),
+        Some(Commande::Minuteur(minutes, texte)) => minuteur::lancer(minutes, &texte),
         None => {}
     }
 }

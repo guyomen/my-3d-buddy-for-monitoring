@@ -1,4 +1,5 @@
 //! Le personnage flottant, la fenêtre des mesures, l'icône près de l'horloge.
+use crate::commun::{explorer, ouvrir};
 use crate::config::Sons;
 use crate::ecran;
 use crate::moniteur::{Historique, Instantane, Vue};
@@ -212,7 +213,7 @@ pub struct Affichage {
 #[tauri::command]
 pub fn etat(app: AppHandle, vue: State<'_, Vue>, bureau: State<'_, Bureau>) -> Affichage {
     let visible = app.get_webview_window(PERSONNAGE).and_then(|f| f.is_visible().ok());
-    let choix = bureau.choix.lock().unwrap_or_else(|e| e.into_inner());
+    let choix = ouvrir(&bureau.choix);
     Affichage {
         instantane: vue.instantane(),
         personnage: choix.personnage.clone(),
@@ -243,12 +244,12 @@ pub fn reglages(bureau: State<'_, Bureau>) -> Reglages {
 
 #[tauri::command]
 pub fn silhouette(masque: Masque, bureau: State<'_, Bureau>) {
-    *bureau.masque.lock().unwrap_or_else(|e| e.into_inner()) = masque;
+    *ouvrir(&bureau.masque) = masque;
 }
 
 #[tauri::command]
 pub fn reperes(reperes: Reperes, bureau: State<'_, Bureau>) {
-    *bureau.reperes.lock().unwrap_or_else(|e| e.into_inner()) = reperes;
+    *ouvrir(&bureau.reperes) = reperes;
 }
 
 #[tauri::command]
@@ -256,14 +257,14 @@ pub fn deplacer(window: WebviewWindow, bureau: State<'_, Bureau>) -> tauri::Resu
     // C'est `suivre` qui la déplace. Pas start_dragging() : lâchée trop vite, la fenêtre se croit encore en déplacement, et
     // refuse tous les suivants (tao 0.38)
     let (souris, coin) = (window.cursor_position()?.cast::<i32>(), window.outer_position()?);
-    *bureau.tenue.lock().unwrap_or_else(|e| e.into_inner()) = Some((souris.x - coin.x, souris.y - coin.y));
+    *ouvrir(&bureau.tenue) = Some((souris.x - coin.x, souris.y - coin.y));
     Ok(())
 }
 
 /// La page le sait mieux que nous : l'état du bouton est caché quand un programme administrateur est devant.
 #[tauri::command]
 pub fn lacher(bureau: State<'_, Bureau>) {
-    *bureau.tenue.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    *ouvrir(&bureau.tenue) = None;
 }
 
 // async : sous Windows, créer une fenêtre depuis une commande synchrone bloque l'application
@@ -326,7 +327,7 @@ pub fn choix(app: &AppHandle, id: &str) {
             });
         }
         "reglages" => reglages::ouvrir(app),
-        maj::LIGNE => maj::choisir(app),
+        maj::LIGNE => maj::choisir(),
         "ajouter" => {
             let app = app.clone();
             std::thread::spawn(move || ajouter_modele(&app));
@@ -334,13 +335,11 @@ pub fn choix(app: &AppHandle, id: &str) {
         "dossier" => {
             let dossier = app.state::<Bureau>().dossier_modeles();
             let _ = fs::create_dir_all(&dossier);
-            let _ = std::process::Command::new("explorer.exe").arg(dossier).spawn();
+            explorer(dossier);
         }
-        "aide-modeles" => {
-            let _ = std::process::Command::new("explorer.exe").arg(AIDE_MODELES).spawn();
-        }
+        "aide-modeles" => explorer(AIDE_MODELES),
         "quitter" => app.exit(0),
-        _ if minuteur::choisir(app, id) => {}
+        _ if minuteur::choisir(id) => {}
         _ => choisir(app, id),
     }
 }
@@ -372,7 +371,7 @@ fn ajouter_modele(app: &AppHandle) {
 
 /// Les dessins, les modèles 3D du dossier, puis de quoi en ajouter.
 fn remplir_personnages(app: &AppHandle, bureau: &Bureau) -> tauri::Result<()> {
-    let choix = bureau.choix.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let choix = ouvrir(&bureau.choix).clone();
     let menu = &bureau.personnages;
     while menu.remove_at(0)?.is_some() {}
     let coche =
@@ -397,7 +396,7 @@ fn remplir_personnages(app: &AppHandle, bureau: &Bureau) -> tauri::Result<()> {
 fn choisir(app: &AppHandle, id: &str) {
     let bureau = app.state::<Bureau>();
     let choix = {
-        let mut choix = bureau.choix.lock().unwrap_or_else(|e| e.into_inner());
+        let mut choix = ouvrir(&bureau.choix);
         if !choix.appliquer(id) {
             return;
         }
@@ -595,7 +594,7 @@ fn suivre(f: WebviewWindow, fichier: PathBuf, mut ecrite: (i32, i32)) -> tauri::
             if !lu || echelle <= 0.0 {
                 continue;
             }
-            let tenue = *f.state::<Bureau>().tenue.lock().unwrap_or_else(|e| e.into_inner());
+            let tenue = *ouvrir(&f.state::<Bureau>().tenue);
             let appuye = appuye || tenue.is_some();
             promenade.avancer(&f, dt, cadre, echelle, tenue, appuye, dessus && regard < 3.0, souris);
             // Accoudé, il s'est déjà placé lui-même, le long de la barre des tâches
@@ -608,7 +607,7 @@ fn suivre(f: WebviewWindow, fichier: PathBuf, mut ecrite: (i32, i32)) -> tauri::
                 continue;
             }
             let (x, y) = ((souris.x - cadre.left) as f64 / echelle, (souris.y - cadre.top) as f64 / echelle);
-            let touche = f.state::<Bureau>().masque.lock().unwrap_or_else(|e| e.into_inner()).touche(x, y);
+            let touche = ouvrir(&f.state::<Bureau>().masque).touche(x, y);
             if touche != dessus && f.set_ignore_cursor_events(!touche).is_ok() {
                 dessus = touche;
                 let _ = f.emit_to(PERSONNAGE, "survol", touche);
@@ -618,7 +617,7 @@ fn suivre(f: WebviewWindow, fichier: PathBuf, mut ecrite: (i32, i32)) -> tauri::
             if regard > 0.12 && vue != Some((souris.x, souris.y)) {
                 (vue, regard) = (Some((souris.x, souris.y)), 0.0);
                 let bureau = f.state::<Bureau>();
-                let en_3d = bureau.choix.lock().unwrap_or_else(|e| e.into_inner()).en_3d();
+                let en_3d = ouvrir(&bureau.choix).en_3d();
                 if en_3d {
                     let _ = f.emit_to(PERSONNAGE, "souris", (x, y));
                 }
@@ -682,8 +681,8 @@ impl Promenade {
         let tenue = prise.is_some();
         self.trace.noter(dt, souris.x.into(), souris.y.into());
         let bureau = f.state::<Bureau>();
-        let mode = bureau.choix.lock().unwrap_or_else(|e| e.into_inner()).mode();
-        let r = *bureau.reperes.lock().unwrap_or_else(|e| e.into_inner());
+        let mode = ouvrir(&bureau.choix).mode();
+        let r = *ouvrir(&bureau.reperes);
         let g = Gabarit {
             pieds: r.pieds * echelle,
             siege: r.siege * echelle,

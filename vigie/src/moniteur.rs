@@ -1,5 +1,6 @@
 //! La boucle de surveillance : relève les capteurs, en déduit l'état, garde l'historique des courbes.
 use crate::capteurs::{self, Mesures, Releve};
+use crate::commun::ouvrir;
 use crate::config::{Config, Etats, Seuils};
 use crate::etat::{Chaleur, Etat, Surveillant};
 use crate::memoire::{self, Programme, Systeme};
@@ -56,17 +57,17 @@ pub struct Vue {
 
 impl Vue {
     fn ouvrir(&self) -> MutexGuard<'_, Partage> {
-        self.partage.lock().unwrap_or_else(|e| e.into_inner())
+        ouvrir(&self.partage)
     }
 
     /// Les réglages du moment : à relire à chaque tour, sans les garder.
     pub fn cfg(&self) -> Config {
-        self.cfg.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        ouvrir(&self.cfg).clone()
     }
 
     /// La fenêtre des réglages vient d'enregistrer : chacun les relira à son prochain tour.
     pub fn changer(&self, cfg: Config) {
-        *self.cfg.lock().unwrap_or_else(|e| e.into_inner()) = cfg;
+        *ouvrir(&self.cfg) = cfg;
     }
 
     pub fn instantane(&self) -> Instantane {

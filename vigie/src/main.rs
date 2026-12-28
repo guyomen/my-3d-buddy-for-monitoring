@@ -3,6 +3,7 @@
 mod annonces;
 mod bilan;
 mod capteurs;
+mod commun;
 mod config;
 mod console;
 mod ecran;
@@ -37,7 +38,7 @@ fn main() {
         // Relancée alors qu'elle tourne déjà : elle transmet ce qu'on lui demande, ou se montre si on l'avait cachée
         vigie = vigie.plugin(tauri_plugin_single_instance::init(|app, arguments, _| {
             if annonces::est_commande(&arguments) {
-                annonces::executer(app, &arguments);
+                annonces::executer(&arguments);
             } else {
                 fenetres::montrer(app);
             }
@@ -78,7 +79,7 @@ fn main() {
             moniteur.demarrer();
             fenetres::installer(app, dossier, erreur)?;
             annonces::demarrer(app.handle());
-            annonces::executer(app.handle(), &arguments);
+            annonces::executer(&arguments);
             bilan::demarrer(vue.clone());
             minuteur::demarrer(vue);
             Ok(())

@@ -1,12 +1,12 @@
 //! Les modèles 3D ajoutés par l'utilisateur : un fichier .vrm par personnage, dans `%APPDATA%\Vigie\personnages`. Le nom du
 //! fichier est celui du personnage : le renommer ou l'effacer suffit pour le changer ou le retirer.
+use crate::commun::internet;
 use base64::Engine;
 use serde_json::Value;
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
-use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 use windows_sys::Win32::UI::Controls::Dialogs::{
     GetOpenFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_HIDEREADONLY, OFN_NOCHANGEDIR, OPENFILENAMEW,
 };
@@ -99,14 +99,8 @@ fn question(adresses: &[String]) -> String {
 
 /// En https seulement : une adresse en http pourrait viser un programme de ce PC, comme LibreHardwareMonitor.
 pub fn telecharger(adresse: &str) -> Result<Vec<u8>, String> {
-    let tls = TlsConfig::builder().provider(TlsProvider::NativeTls).root_certs(RootCerts::PlatformVerifier).build();
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .https_only(true)
-        .tls_config(tls)
-        .timeout_global(Some(Duration::from_secs(60)))
-        .build()
-        .into();
-    let lu = agent.get(adresse).call().and_then(|mut r| r.body_mut().with_config().limit(IMAGE_MAX).read_to_vec());
+    let reponse = internet(Duration::from_secs(60)).get(adresse).call();
+    let lu = reponse.and_then(|mut r| r.body_mut().with_config().limit(IMAGE_MAX).read_to_vec());
     lu.map_err(|e| format!("Une image n'a pas pu être téléchargée ({adresse}) : {e}"))
 }
 

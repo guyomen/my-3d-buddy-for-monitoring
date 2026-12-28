@@ -4,7 +4,6 @@ import { degres, insecable, pourcent } from "./format.js";
 import { humeurDe } from "./humeurs.js";
 import { creerPersonnage } from "./personnage.js";
 import { parler, signaler } from "./sons.js";
-import { lireEtat } from "./source.js";
 
 const { core: { invoke }, event: { listen } } = window.__TAURI__;
 const BAVARDAGE = { tranquille: 5, occupe: 5, repos: 0, attention: 15, alerte: Infinity, deconnecte: 15 };   // secondes de bulle

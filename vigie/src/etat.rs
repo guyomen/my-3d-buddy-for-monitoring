@@ -1,6 +1,6 @@
 //! De mesures brutes à un état : repos, tranquille, occupe, attention ou alerte.
 //!
-//! Le personnage ne connaît que cet état : c'est le point de branchement du futur modèle 3D.
+//! Le personnage, dessin ou modèle 3D, ne connaît que cet état.
 use crate::{capteurs::Mesures, config::Config, config::SURVEILLEES};
 use serde::Serialize;
 

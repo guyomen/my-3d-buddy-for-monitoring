@@ -1,11 +1,12 @@
 //! Les minuteurs et le rappel de pause.
 use crate::annonces::{Quand, annoncer, sonner};
+use crate::commun::ouvrir;
 use crate::ecran;
 use crate::moniteur::Vue;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::menu::{IsMenuItem, MenuItem, PredefinedMenuItem, Submenu};
-use tauri::{AppHandle, Manager, Wry};
+use tauri::{Manager, Wry};
 
 const PREFIXE: &str = "minuteur-";
 const ANNULER: &str = "minuteur-annuler";
@@ -24,10 +25,6 @@ const PAUSES: [&str; 4] = [
 
 /// Rien sur le disque : quitter la vigie les oublie.
 static MINUTEURS: Mutex<Minuteurs> = Mutex::new(Minuteurs(Vec::new()));
-
-fn ouvrir() -> MutexGuard<'static, Minuteurs> {
-    MINUTEURS.lock().unwrap_or_else(|e| e.into_inner())
-}
 
 struct Minuteur {
     /// À l'heure de l'horloge : un minuteur échu pendant une veille sonne au réveil.
@@ -124,7 +121,7 @@ pub fn demarrer(vue: Vue) {
             let maintenant = SystemTime::now();
             let ecoule = maintenant.duration_since(avant).unwrap_or_default();
             avant = maintenant;
-            let sonneries = ouvrir().echus(maintenant);
+            let sonneries = ouvrir(&MINUTEURS).echus(maintenant);
             for texte in sonneries {
                 sonner(&texte);
             }
@@ -154,12 +151,12 @@ fn duree_choisie(id: &str) -> Option<u32> {
 }
 
 /// `false` si cette ligne du menu n'est pas à lui.
-pub fn choisir(app: &AppHandle, id: &str) -> bool {
+pub fn choisir(id: &str) -> bool {
     if id == ANNULER {
-        let reponse = ouvrir().annuler();
+        let reponse = ouvrir(&MINUTEURS).annuler();
         annoncer(&reponse, Quand::Aussitot);
     } else if let Some(minutes) = duree_choisie(id) {
-        lancer(app, f64::from(minutes), "");
+        lancer(f64::from(minutes), "");
     } else {
         return false;
     }
@@ -167,8 +164,8 @@ pub fn choisir(app: &AppHandle, id: &str) -> bool {
 }
 
 /// Aussi par la ligne de commande : `Vigie.exe --minuteur 20 "les pâtes"`. `texte` peut être vide.
-pub fn lancer(_app: &AppHandle, minutes: f64, texte: &str) {
-    let reponse = ouvrir().ajouter(minutes, texte, SystemTime::now());
+pub fn lancer(minutes: f64, texte: &str) {
+    let reponse = ouvrir(&MINUTEURS).ajouter(minutes, texte, SystemTime::now());
     annoncer(&reponse, Quand::Aussitot);
 }
 

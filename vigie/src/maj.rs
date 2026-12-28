@@ -1,12 +1,12 @@
 //! Prévenir qu'une nouvelle version est sortie. Rien ne s'installe tout seul.
 use crate::annonces::{Quand, annoncer};
+use crate::commun::{explorer, internet, ouvrir};
 use crate::moniteur::Vue;
 use serde_json::Value;
-use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
+use tauri::Wry;
 use tauri::menu::MenuItem;
-use tauri::{AppHandle, Wry};
-use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
 /// Sa ligne dans le menu.
 pub const LIGNE: &str = "maj";
@@ -32,10 +32,6 @@ struct Suivi {
 static SUIVI: Mutex<Suivi> = Mutex::new(Suivi { nouvelle: None, en_cours: false, demandee: false });
 static MENU: OnceLock<MenuItem<Wry>> = OnceLock::new();
 
-fn ouvrir() -> MutexGuard<'static, Suivi> {
-    SUIVI.lock().unwrap_or_else(|e| e.into_inner())
-}
-
 pub fn demarrer(vue: Vue, ligne: MenuItem<Wry>) {
     let _ = MENU.set(ligne);
     std::thread::spawn(move || {
@@ -48,7 +44,7 @@ pub fn demarrer(vue: Vue, ligne: MenuItem<Wry>) {
                 continue;
             }
             // Un clic a pu lancer une recherche : on repassera au tour suivant.
-            if !std::mem::replace(&mut ouvrir().en_cours, true) {
+            if !std::mem::replace(&mut ouvrir(&SUIVI).en_cours, true) {
                 essai = Some((Instant::now(), chercher()));
             }
         }
@@ -56,11 +52,10 @@ pub fn demarrer(vue: Vue, ligne: MenuItem<Wry>) {
 }
 
 /// Un clic sur sa ligne.
-pub fn choisir(_app: &AppHandle) {
-    let mut suivi = ouvrir();
+pub fn choisir() {
+    let mut suivi = ouvrir(&SUIVI);
     if suivi.nouvelle.is_some() {
-        let _ = std::process::Command::new("explorer.exe").arg(PAGE).spawn();
-        return;
+        return explorer(PAGE);
     }
     suivi.demandee = true;
     if !std::mem::replace(&mut suivi.en_cours, true) {
@@ -77,7 +72,7 @@ fn faut_chercher(active: bool, essai: Option<(Duration, bool)>) -> bool {
 fn chercher() -> bool {
     let actuelle = version(env!("CARGO_PKG_VERSION")).unwrap_or_default();
     let trouvee = telecharger().and_then(|json| lire_tag(&json)).map(|tag| plus_recente(&tag, actuelle));
-    let mut suivi = ouvrir();
+    let mut suivi = ouvrir(&SUIVI);
     suivi.en_cours = false;
     let demandee = std::mem::take(&mut suivi.demandee);
     let annonce = repondre(trouvee, suivi.nouvelle, demandee);
@@ -108,17 +103,9 @@ fn repondre(trouvee: Option<Option<Version>>, connue: Option<Version>, demandee:
     Some((texte, quand))
 }
 
-/// Rien de plus que le nom « vigie » n'est envoyé : ni notre version, ni quoi que ce soit sur ce PC.
+/// Notre version n'est pas envoyée non plus.
 fn telecharger() -> Option<String> {
-    let tls = TlsConfig::builder().provider(TlsProvider::NativeTls).root_certs(RootCerts::PlatformVerifier).build();
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .https_only(true)
-        .tls_config(tls)
-        .user_agent("vigie")
-        .timeout_global(Some(Duration::from_secs(10)))
-        .build()
-        .into();
-    let mut reponse = agent.get(DERNIERE).call().ok()?;
+    let mut reponse = internet(Duration::from_secs(10)).get(DERNIERE).call().ok()?;
     reponse.body_mut().with_config().limit(REPONSE_MAX).read_to_string().ok()
 }
 
