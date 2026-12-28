@@ -132,7 +132,8 @@ listen("excuse", (e) => { excuse = { texte: e.payload, fin: performance.now() + 
 listen("annonce", (e) => {
   const [texte, duree, action] = e.payload;
   if (texte) annonce = { texte, fin: performance.now() + duree * 1000 };
-  if (action) personnage.agir(action, duree); else personnage.saluer();
+  if (action) personnage.agir(action, duree);
+  else if (action === null) personnage.saluer();              // vide : « --action dire », rien de spécial
   afficherBulle();
 });
 listen("plafond", (e) => { plafond = e.payload; afficherBulle(); });

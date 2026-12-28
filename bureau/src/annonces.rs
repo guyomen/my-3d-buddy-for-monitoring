@@ -1,4 +1,4 @@
-//! Ce qu'on fait dire ou jouer au personnage : `Vigie.exe --action danser --dire "…"`, un minuteur, le bilan d'une partie… Une
+//! Ce qu'on fait dire ou jouer au personnage : `Vigie.exe --action danser "…"`, un minuteur, le bilan d'une partie… Une
 //! annonce à la fois.
 use crate::{ecran, fenetres, minuteur};
 use std::collections::VecDeque;
@@ -15,25 +15,26 @@ const DUREE_ECLAT: Duration = Duration::from_secs(6);
 const DUREE_ACTION: f64 = 7.0; // secondes : le plus long d'une action, où elle ne part pas en promenade
 const ATTENTE_MAX: Duration = Duration::from_secs(15); // qu'elle finisse de grimper ou de sauter
 
-pub const COMMANDES: [&str; 3] = ["--dire", "--action", "--minuteur"];
+pub const COMMANDES: [&str; 2] = ["--action", "--minuteur"];
 
-/// Ce qu'on peut demander, et le mouvement de mouvements.js.
-const ACTIONS: [(&str, &str); 15] = [
-    ("danser", "danse"),
-    ("disco", "disco"),
-    ("sauter", "saute"),
-    ("tourner", "tour"),
-    ("saluer", "coucou"),
-    ("applaudir", "applaudit"),
-    ("approuver", "approuve"),
-    ("feter", "fete"),
-    ("reprimander", "reprimande"),
-    ("bouder", "boude"),
-    ("douter", "hausse"),
-    ("reflechir", "pense"),
-    ("etirer", "etire"),
-    ("paniquer", "agite"),
-    ("courir", "court"),
+/// Ce qu'on peut demander, le mouvement de mouvements.js (« dire » n'en a pas), et ce qu'en dit « --help ».
+pub const ACTIONS: [(&str, &str, &str); 16] = [
+    ("dire", "", "elle dit le texte, sans rien faire de spécial"),
+    ("danser", "danse", "les poings en rythme"),
+    ("disco", "disco", "un bras en l'air, puis l'autre"),
+    ("sauter", "saute", "deux petits sauts de joie"),
+    ("tourner", "tour", "un tour sur elle-même"),
+    ("saluer", "coucou", "coucou de la main"),
+    ("applaudir", "applaudit", "bravo !"),
+    ("approuver", "approuve", "le pouce levé"),
+    ("feter", "fete", "les poings en l'air, en sautant"),
+    ("reprimander", "reprimande", "le doigt accusateur"),
+    ("bouder", "boude", "fâchée, elle regarde ailleurs"),
+    ("douter", "hausse", "elle hausse les épaules"),
+    ("reflechir", "pense", "la main au menton"),
+    ("etirer", "etire", "les bras bien hauts"),
+    ("paniquer", "agite", "elle agite les bras"),
+    ("courir", "court", "elle court sur place"),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -47,9 +48,16 @@ pub enum Quand {
 #[derive(Debug, PartialEq)]
 struct Annonce {
     texte: String,
-    /// Un mouvement de mouvements.js. Les dessins n'en ont pas : ils disent seulement le texte.
+    /// Un mouvement de mouvements.js, vide pour « dire ». Les dessins n'en ont pas : ils disent seulement le texte. Rien : c'est la
+    /// vigie qui annonce, avec un signe de la main.
     action: Option<&'static str>,
     quand: Quand,
+}
+
+impl Annonce {
+    fn bouge(&self) -> bool {
+        self.action.is_some_and(|mouvement| !mouvement.is_empty())
+    }
 }
 
 static FILE: Mutex<VecDeque<Annonce>> = Mutex::new(VecDeque::new());
@@ -107,7 +115,7 @@ fn ranger(file: &mut VecDeque<Annonce>, annonce: Annonce) {
     if au_calme(&annonce) && file.iter().filter(|a| au_calme(a)).count() >= AU_CALME_MAX {
         file.iter().position(au_calme).and_then(|vieille| file.remove(vieille));
     }
-    if (!annonce.texte.is_empty() || annonce.action.is_some()) && file.len() < FILE_MAX {
+    if (!annonce.texte.is_empty() || annonce.bouge()) && file.len() < FILE_MAX {
         file.push_back(annonce);
     }
 }
@@ -135,12 +143,13 @@ pub fn demarrer(app: &AppHandle) {
             let Some(annonce) = suivante(&mut ouvrir(&FILE), || visible && !ecran::plein_ecran()) else {
                 continue;
             };
+            let bouge = annonce.bouge();
             let Annonce { texte, action, quand } = annonce;
             let mut duree = duree(&texte);
             if !visible {
                 let _ = f.show();
             }
-            if action.is_some() {
+            if bouge {
                 duree = duree.max(DUREE_ACTION);
                 attendre_qu_elle_soit_prete();
             }
@@ -161,60 +170,48 @@ pub fn demarrer(app: &AppHandle) {
 
 #[derive(Debug, PartialEq)]
 enum Commande {
-    /// Le texte, et l'action telle qu'on l'a demandée.
-    Dire(String, Option<String>),
+    /// L'action telle qu'on l'a demandée, et le texte.
+    Action(String, String),
     Minuteur(f64, String),
 }
 
 /// Sans guillemets autour du texte, ses mots arrivent séparés : on les rassemble.
 fn comprendre(arguments: &[String]) -> Option<Commande> {
-    let mut arguments = arguments.to_vec();
-    // « --action danser » se met avant ou après « --dire … »
-    let action = arguments.iter().position(|a| a == "--action").map(|place| {
-        let nommee = arguments.get(place + 1).is_some_and(|a| !a.starts_with("--"));
-        arguments.drain(place..=place + usize::from(nommee)).nth(1).unwrap_or_default()
-    });
-    let Some(place) = arguments.iter().position(|a| a == "--dire" || a == "--minuteur") else {
-        return action.map(|a| Commande::Dire(String::new(), Some(a)));
-    };
+    let place = arguments.iter().position(|a| COMMANDES.contains(&a.as_str()))?;
     let suite = &arguments[place + 1..];
-    if arguments[place] == "--dire" {
-        return Some(Commande::Dire(suite.join(" "), action));
+    let texte = suite.iter().skip(1).cloned().collect::<Vec<_>>().join(" ");
+    if arguments[place] == "--action" {
+        return Some(Commande::Action(suite.first().cloned().unwrap_or_default(), texte));
     }
     let minutes: f64 = suite.first()?.replace(',', ".").parse().ok()?;
     let correct = minutes > 0.0 && minutes <= 24.0 * 60.0;
-    correct.then(|| Commande::Minuteur(minutes, suite[1..].join(" ")))
-}
-
-pub fn noms_des_actions() -> [&'static str; ACTIONS.len()] {
-    ACTIONS.map(|(nom, _)| nom)
+    correct.then_some(Commande::Minuteur(minutes, texte))
 }
 
 /// « Réprimander » ou « reprimander » : les accents et les majuscules ne comptent pas.
 fn mouvement(demande: &str) -> Option<&'static str> {
     let simple = demande.trim().to_lowercase().replace(['é', 'è', 'ê'], "e");
-    ACTIONS.iter().find(|(nom, _)| *nom == simple).map(|(_, mouvement)| *mouvement)
+    ACTIONS.iter().find(|(nom, ..)| *nom == simple).map(|(_, mouvement, _)| *mouvement)
 }
 
 /// Celui qui a tapé la commande n'a pas de fenêtre où lire une erreur : c'est elle qui répond.
 fn inconnue(demande: &str) -> String {
-    let noms = noms_des_actions().join(", ");
+    let noms = ACTIONS.map(|(nom, ..)| nom).join(", ");
     let demande: String = demande.chars().take(20).collect();
     if demande.is_empty() { format!("Je sais : {noms}.") } else { format!("« {demande} » ? Je sais : {noms}.") }
 }
 
-/// « --dire », « --action » ou « --minuteur » : s'adresse à la vigie déjà ouverte, sans jamais en ouvrir une.
+/// S'adresse à la vigie déjà ouverte, sans jamais en ouvrir une.
 pub fn est_commande(arguments: &[String]) -> bool {
     arguments.iter().any(|a| COMMANDES.contains(&a.as_str()))
 }
 
 pub fn executer(app: &AppHandle, arguments: &[String]) {
     match comprendre(arguments) {
-        Some(Commande::Dire(texte, demande)) => {
-            let action = demande.as_deref().and_then(mouvement);
-            let quand = Quand::Aussitot;
+        Some(Commande::Action(demande, texte)) => {
+            let (action, quand) = (mouvement(&demande), Quand::Aussitot);
             ranger(&mut ouvrir(&FILE), Annonce { texte: nettoyer(&texte), action, quand });
-            if let (None, Some(demande)) = (action, demande) {
+            if action.is_none() {
                 annoncer(&inconnue(&demande), quand);
             }
         }
@@ -234,11 +231,11 @@ mod tests {
     #[test]
     fn lignes_de_commande() {
         let lire = |ligne: &[&str]| comprendre(&arguments(ligne));
-        assert_eq!(lire(&["Vigie.exe", "--dire", "Claude a fini"]), Some(Commande::Dire("Claude a fini".into(), None)));
-        assert_eq!(
-            lire(&["Vigie.exe", "--dire", "Claude", "a", "fini"]),
-            Some(Commande::Dire("Claude a fini".into(), None))
-        );
+        let action = |nom: &str, texte: &str| Some(Commande::Action(nom.into(), texte.into()));
+        assert_eq!(lire(&["Vigie.exe", "--action", "dire", "Claude a fini"]), action("dire", "Claude a fini"));
+        assert_eq!(lire(&["Vigie.exe", "--action", "danser", "Bravo", "à", "tous"]), action("danser", "Bravo à tous"));
+        assert_eq!(lire(&["--action", "sauter"]), action("sauter", ""));
+        assert_eq!(lire(&["--action"]), action("", ""));
         assert_eq!(lire(&["Vigie.exe", "--minuteur", "2,5"]), Some(Commande::Minuteur(2.5, String::new())));
         assert_eq!(
             lire(&["Vigie.exe", "--minuteur", "20", "les pâtes"]),
@@ -248,12 +245,6 @@ mod tests {
             assert_eq!(lire(fausse), None);
         }
         assert_eq!(lire(&["--minuteur", "NaN"]), None);
-        let bravo = Some(Commande::Dire("Bravo à tous".into(), Some("danser".into())));
-        assert_eq!(lire(&["Vigie.exe", "--action", "danser", "--dire", "Bravo", "à", "tous"]), bravo);
-        assert_eq!(lire(&["Vigie.exe", "--dire", "Bravo à tous", "--action", "danser"]), bravo);
-        assert_eq!(lire(&["--action", "sauter"]), Some(Commande::Dire(String::new(), Some("sauter".into()))));
-        assert_eq!(lire(&["--action"]), Some(Commande::Dire(String::new(), Some(String::new()))));
-        assert_eq!(lire(&["--action", "--dire", "Oups"]), Some(Commande::Dire("Oups".into(), Some(String::new()))));
         assert!(est_commande(&arguments(&["Vigie.exe", "--action"])));
         assert!(est_commande(&arguments(&["Vigie.exe", "--minuteur"])) && !est_commande(&arguments(&["Vigie.exe"])));
     }
@@ -263,8 +254,8 @@ mod tests {
         let page = include_str!("../../pages/js/modele/mouvements.js");
         let mouvements = &page[page.find("export const ACTIONS").unwrap()..];
         let lisez_moi = include_str!("../../README.md");
-        for (nom, joue) in ACTIONS {
-            assert!(mouvements.contains(&format!("\n  {joue}: {{")), "{joue}");
+        for (nom, joue, _) in ACTIONS {
+            assert!(joue.is_empty() || mouvements.contains(&format!("\n  {joue}: {{")), "{joue}");
             assert!(lisez_moi.contains(&format!("`{nom}`")), "{nom}");
         }
         assert_eq!((mouvement("Réprimander"), mouvement("voler")), (Some("reprimande"), None));

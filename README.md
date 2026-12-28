@@ -50,14 +50,25 @@ Tout se règle, ou se coupe, dans *Réglages…*, *Annonces*.
 La vigie ouverte peut dire ce que vous voulez, jouer une action, ou lancer un minuteur. Si elle est fermée, il ne se passe rien.
 
 ```powershell
-& "$env:LOCALAPPDATA\Vigie\vigie.exe" --dire "La compilation est finie"
+& "$env:LOCALAPPDATA\Vigie\vigie.exe" --action dire "La compilation est finie"
 & "$env:LOCALAPPDATA\Vigie\vigie.exe" --minuteur 20 "les pâtes"
-& "$env:LOCALAPPDATA\Vigie\vigie.exe" --action reprimander --dire "Les tests ont échoué !"
+& "$env:LOCALAPPDATA\Vigie\vigie.exe" --action reprimander "Les tests ont échoué !"
 ```
 
-Les actions, avec ou sans `--dire` : `danser`, `disco`, `sauter`, `tourner`, `saluer`, `applaudir`, `approuver`, `feter`,
-`reprimander`, `bouder`, `douter`, `reflechir`, `etirer`, `paniquer`, `courir`. Elles sont pour les modèles 3D ; un dessin dit
-seulement le texte. Si elle est en train de grimper, elle finit d'abord.
+Le texte est facultatif, sauf pour `dire`.
+
+| Action | | Action | |
+|---|---|---|---|
+| `dire` | elle dit le texte, sans rien faire de spécial | `feter` | les poings en l'air, en sautant |
+| `danser` | les poings en rythme | `reprimander` | le doigt accusateur |
+| `disco` | un bras en l'air, puis l'autre | `bouder` | fâchée, elle regarde ailleurs |
+| `sauter` | deux petits sauts de joie | `douter` | elle hausse les épaules |
+| `tourner` | un tour sur elle-même | `reflechir` | la main au menton |
+| `saluer` | coucou de la main | `etirer` | les bras bien hauts |
+| `applaudir` | bravo ! | `paniquer` | elle agite les bras |
+| `approuver` | le pouce levé | `courir` | elle court sur place |
+
+Les mouvements sont pour les modèles 3D ; un dessin dit seulement le texte. Si elle est en train de grimper, elle finit d'abord.
 
 `--help` rappelle tout ça dans le terminal, et `--version` donne la version.
 
@@ -67,7 +78,7 @@ Par exemple, pour savoir quand [Claude Code](https://code.claude.com/docs) a fin
 {
   "hooks": {
     "Stop": [
-      { "hooks": [{ "type": "command", "command": "\"$LOCALAPPDATA/Vigie/vigie.exe\" --dire \"Claude a fini\"" }] }
+      { "hooks": [{ "type": "command", "command": "\"$LOCALAPPDATA/Vigie/vigie.exe\" --action dire \"Claude a fini\"" }] }
     ]
   }
 }
@@ -205,7 +216,7 @@ L'application est dans `bureau/` : du Rust, et [Tauri](https://v2.tauri.app/) po
   dit (des phrases écrites d'avance, sans IA), `moniteur.rs` répète tout ça toutes les 2 secondes.
 - `led.rs` choisit la couleur de la LED et ne l'envoie que si elle change, ou pour la prolonger : la station l'éteint après
   10 secondes sans nouvelles.
-- `annonces.rs` : la file de ce qu'elle a à dire ou à jouer, `--dire` et `--action`. S'en servent `minuteur.rs`, `bilan.rs` (les
+- `annonces.rs` : la file de ce qu'elle a à dire ou à jouer, et `--action`. S'en servent `minuteur.rs`, `bilan.rs` (les
   parties) et `maj.rs` (les nouvelles versions). Ajouter une action : une ligne ici, et son mouvement dans `mouvements.js`.
 - `reglages.rs` écrit `config.toml` en gardant ses commentaires, puis chacun relit les réglages à son prochain tour.
 - `memoire.rs` regroupe les processus de Windows par programme ou par projet.
