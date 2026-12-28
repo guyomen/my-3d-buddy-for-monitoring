@@ -1,13 +1,13 @@
 //! La boucle de surveillance : relève les capteurs, en déduit l'état, garde l'historique des courbes.
 use crate::capteurs::{self, Mesures, Releve};
-use crate::config::Config;
+use crate::config::{Config, Etats, Seuils};
 use crate::etat::{Chaleur, Etat, Surveillant};
 use crate::memoire::{self, Programme, Systeme};
 use crate::phrases;
 use serde::Serialize;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const ECHECS_TOLERES: u32 = 2; // relevés manqués (PC très chargé) avant d'annoncer que les capteurs ont disparu
 const DUREE_FIGEE: f64 = 20.0; // secondes sans qu'aucun chiffre ne bouge : LibreHardwareMonitor est figé
@@ -64,6 +64,11 @@ impl Vue {
         self.cfg.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
+    /// La fenêtre des réglages vient d'enregistrer : chacun les relira à son prochain tour.
+    pub fn changer(&self, cfg: Config) {
+        *self.cfg.lock().unwrap_or_else(|e| e.into_inner()) = cfg;
+    }
+
     pub fn instantane(&self) -> Instantane {
         self.ouvrir().dernier.clone()
     }
@@ -85,12 +90,20 @@ pub struct Moniteur {
     age_programmes: f64,
     surveillant: Surveillant,
     chaleur: Chaleur,
+    regles: Regles,
     precedent: Option<Releve>,
     age_releve: f64,
     echecs: u32,
     sujet: String,
     modele: &'static str,
     age_phrase: f64,
+}
+
+/// Ce dont dépendent l'état et la couleur.
+type Regles = (Etats, Seuils, f64);
+
+fn regles(cfg: &Config) -> Regles {
+    (cfg.etats.clone(), cfg.seuils.clone(), cfg.capteurs.intervalle)
 }
 
 fn maintenant() -> f64 {
@@ -116,6 +129,7 @@ impl Moniteur {
             age_programmes: DUREE_PROGRAMMES,
             surveillant: Surveillant::new(&cfg),
             chaleur: Chaleur::new(cfg.clone()),
+            regles: regles(&cfg),
             vue: Vue { cfg: Arc::new(Mutex::new(cfg)), partage },
             precedent: None,
             age_releve: 0.0,
@@ -126,8 +140,19 @@ impl Moniteur {
         }
     }
 
+    /// Repartir de zéro seulement si le jugement change : régler la LED ne doit pas faire oublier une alerte.
+    fn suivre_les_reglages(&mut self, cfg: &Config) {
+        if regles(cfg) != self.regles {
+            self.regles = regles(cfg);
+            self.surveillant = Surveillant::new(cfg);
+            self.chaleur = Chaleur::new(cfg.clone());
+        }
+    }
+
     pub fn noter(&mut self, lecture: Result<Releve, String>) {
-        let intervalle = self.vue.cfg().capteurs.intervalle;
+        let cfg = self.vue.cfg();
+        self.suivre_les_reglages(&cfg);
+        let intervalle = cfg.capteurs.intervalle;
         if let Ok(releve) = &lecture {
             let fige = self.precedent.as_ref() == Some(releve);
             self.age_releve = if fige { self.age_releve + intervalle } else { 0.0 };
@@ -187,14 +212,22 @@ impl Moniteur {
 
     pub fn demarrer(mut self) {
         std::thread::spawn(move || {
-            let c = self.vue.cfg().capteurs;
             // Une seule fois : si on le ferme ensuite, c'est voulu
-            if capteurs::lire(&c.url).is_err() {
+            if capteurs::lire(&self.vue.cfg().capteurs.url).is_err() {
                 capteurs::lancer();
             }
             loop {
-                self.noter(capteurs::lire(&c.url).and_then(|arbre| capteurs::extraire(&arbre)));
-                std::thread::sleep(Duration::from_secs_f64(c.intervalle));
+                let url = self.vue.cfg().capteurs.url;
+                self.noter(capteurs::lire(&url).and_then(|arbre| capteurs::extraire(&arbre)));
+                // Par petits sommeils : un intervalle raccourci n'attend pas la fin de l'ancien
+                let debut = Instant::now();
+                loop {
+                    let reste = self.vue.cfg().capteurs.intervalle - debut.elapsed().as_secs_f64();
+                    if reste <= 0.0 {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_secs_f64(reste.min(0.5)));
+                }
             }
         });
     }
@@ -278,6 +311,24 @@ mod tests {
         m.noter(extraire(&arbre("58,0 °C", "97,0 %")));
         assert_eq!(m.vue.instantane().phrase, avant.replace("96 %", "97 %"));
         assert_ne!(m.vue.instantane().phrase, avant);
+    }
+
+    #[test]
+    fn des_reglages_changes_servent_des_le_releve_suivant() {
+        let mut m = moniteur(Config::default());
+        let relever = |m: &mut Moniteur| (0..3).for_each(|_| m.noter(extraire(&arbre("58,0 °C", "63,2 %"))));
+        relever(&mut m);
+        assert_eq!(json(&m)["etat"], "tranquille");
+        let mut cfg = Config::default();
+        cfg.seuils.cpu_temperature = vec![50.0];
+        m.vue.changer(cfg.clone());
+        relever(&mut m);
+        assert_eq!((&json(&m)["etat"], &json(&m)["chaleur"]), (&"attention".into(), &3.into()));
+        assert_eq!(m.vue.historique().points.len(), 6); // les courbes restent
+        cfg.led.active = true; // sans rapport avec le jugement : le problème reste signalé
+        m.vue.changer(cfg);
+        m.noter(extraire(&arbre("58,0 °C", "63,2 %")));
+        assert_eq!(json(&m)["etat"], "attention");
     }
 
     #[test]

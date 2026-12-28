@@ -1,0 +1,38 @@
+/* La fenêtre des réglages : les couleurs et les cartes de style.css, en une seule colonne. */
+main { display: block; max-width: 640px; }
+h1 { margin: 0 0 12px; font-size: 18px; }
+form { display: grid; gap: 16px; }
+.carte h2 { margin-bottom: 8px; }
+.aide { margin: 0 0 8px; color: var(--encre-2); font-size: 13px; }
+
+input, button { font: inherit; color: inherit; }
+input[type="text"], input[type="number"], button {
+  border: 1px solid var(--axe); border-radius: 8px; background: var(--surface);
+}
+input[type="text"], input[type="number"] { min-width: 0; padding: 5px 8px; }
+input[type="number"] { width: 6.5em; }
+input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: var(--cpu); }
+button { padding: 6px 14px; cursor: pointer; }
+button.principal { border-color: var(--encre); background: var(--encre); color: var(--surface); font-weight: 600; }
+button:disabled { opacity: .5; cursor: default; }
+input:focus-visible, button:focus-visible { outline: 2px solid var(--cpu); outline-offset: 2px; }
+
+.champ {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; margin-top: 8px;
+}
+.champ input[type="text"] { flex: 1 1 260px; }
+.coche { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.essai { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
+.essai p { margin: 0; font-size: 13px; }
+
+td label { white-space: nowrap; }
+td input[type="number"] { margin-right: 4px; width: 5.5em; }
+.cache { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* Toujours sous les yeux : on enregistre sans redescendre toute la page */
+.pied {
+  position: sticky; bottom: 0; display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 0; background: var(--fond);
+}
+.pied p { flex: 1 0 100%; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pied p:empty { display: none; }
+#erreur { max-height: 30vh; overflow: auto; color: var(--alerte); }

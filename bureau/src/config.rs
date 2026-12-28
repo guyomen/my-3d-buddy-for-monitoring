@@ -1,5 +1,5 @@
 //! Réglages : config.toml dans %APPDATA%\Vigie, créé au premier lancement.
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::{fs, path::Path};
 
 pub const EXEMPLE: &str = include_str!("../config.toml.example");
@@ -26,7 +26,7 @@ pub struct Config {
     pub annonces: Annonces,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Capteurs {
     pub url: String,
@@ -34,7 +34,7 @@ pub struct Capteurs {
     pub historique: f64,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Etats {
     pub occupe: f64,
@@ -44,7 +44,7 @@ pub struct Etats {
     pub marge: f64,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Seuils {
     pub cpu_temperature: Vec<f64>,
@@ -57,7 +57,7 @@ pub struct Seuils {
     pub disque_espace: Vec<f64>,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Led {
     pub active: bool,
@@ -66,7 +66,7 @@ pub struct Led {
 }
 
 /// Ce que le personnage dit de lui-même, en plus de l'état du PC.
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Annonces {
     pub bilan: bool,

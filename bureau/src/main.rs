@@ -50,7 +50,11 @@ fn main() {
             fenetres::deplacer,
             fenetres::mesures,
             fenetres::modele,
-            fenetres::menu
+            fenetres::menu,
+            reglages::lire_reglages,
+            reglages::enregistrer_reglages,
+            reglages::ouvrir_config,
+            reglages::tester_led
         ])
         .on_menu_event(|app, e| fenetres::choix(app, e.id().as_ref()))
         .setup(move |app| {
@@ -62,11 +66,9 @@ fn main() {
                 None => app.path().config_dir()?.join("Vigie"),
             };
             let (cfg, erreur) = config::charger(&dossier);
-            let moniteur = moniteur::Moniteur::new(cfg.clone(), Box::new(memoire::Windows::new()));
+            let moniteur = moniteur::Moniteur::new(cfg, Box::new(memoire::Windows::new()));
             app.manage(moniteur.vue.clone());
-            if cfg.led.active {
-                led::demarrer(cfg.clone(), moniteur.vue.clone());
-            }
+            led::demarrer(moniteur.vue.clone());
             let vue = moniteur.vue.clone();
             moniteur.demarrer();
             fenetres::installer(app, dossier, erreur)?;

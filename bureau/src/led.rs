@@ -3,9 +3,10 @@
 //! Chaque couleur part avec « live=1 » : la station la garde en mémoire vive et l'éteint seule après 10 s sans nouvelles
 //! (vigie fermée, PC en veille). La vigie ne prend qu'une LED éteinte : la quitter la rend donc telle qu'elle était. Une
 //! couleur ou un effet choisi à la main n'est pas « live », c'est ainsi qu'on le reconnaît et qu'on n'y touche pas.
-use crate::{annonces, capteurs, config::Config, etat::Etat, moniteur::Vue};
+use crate::{annonces, capteurs, config, etat::Etat, moniteur::Vue};
 use serde::Deserialize;
 use std::net::{SocketAddr, ToSocketAddrs};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
 type Rgb = [u8; 3];
@@ -17,6 +18,10 @@ const ANNONCE: Rgb = [0, 255, 255]; // cyan : le personnage a quelque chose à d
 const NOIR: Rgb = [0; 3];
 const PAUSE: f64 = 5.0; // secondes avant de regarder si une LED prise par quelqu'un d'autre est libre
 const ATTENTE_MAX: f64 = 60.0; // secondes entre deux essais quand la station est éteinte
+const ECLATS_ESSAI: usize = 10; // demi-secondes de clignotement pendant un essai
+
+/// Pendant un essai depuis les réglages, la surveillance se tait : elle prendrait ses couleurs pour celles d'un autre.
+static ESSAI: AtomicBool = AtomicBool::new(false);
 
 /// Deux couleurs qui alternent, et leurs durées en secondes. Fixe si la seconde dure 0.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -155,21 +160,70 @@ fn resoudre(adresse: &str) -> Result<SocketAddr, String> {
     trouvees.find(SocketAddr::is_ipv4).ok_or_else(|| "pas d'adresse IPv4".into())
 }
 
+/// La couleur à l'intensité voulue, en %.
+fn doser(couleur: Rgb, intensite: f64) -> Rgb {
+    couleur.map(|c| (f64::from(c) * intensite / 100.0).round() as u8)
+}
+
+/// Suit les réglages du moment. Désactivée, la station n'entend plus rien et s'éteint seule.
+fn suivre(station: &mut Option<Station>, led: &config::Led, signal: Option<Signal>, t: Duration) {
+    if !led.active {
+        *station = None;
+        return;
+    }
+    if station.as_ref().is_some_and(|s| s.adresse != led.adresse) {
+        *station = None;
+    }
+    let station = station.get_or_insert_with(|| Station::new(&led.adresse));
+    if let Some(signal) = signal {
+        station.montrer(signal.gravite, doser(signal.a(t.as_secs()), led.intensite), t.as_secs_f64());
+    }
+}
+
 /// Dans son propre fil : une station lente ou absente ne retarde jamais la surveillance.
-pub fn demarrer(cfg: Config, vue: Vue) {
+pub fn demarrer(vue: Vue) {
     std::thread::spawn(move || {
-        let (mut station, intensite) = (Station::new(&cfg.led.adresse), cfg.led.intensite / 100.0);
-        let debut = Instant::now();
+        let (mut station, debut) = (None, Instant::now());
         loop {
-            let (i, t) = (vue.instantane(), debut.elapsed());
-            if let Some(signal) = avec_annonce(choisir(&i.etat, i.chaleur), annonces::eclat()) {
-                let couleur = signal.a(t.as_secs()).map(|c| (f64::from(c) * intensite).round() as u8);
-                station.montrer(signal.gravite, couleur, t.as_secs_f64());
+            if !ESSAI.load(Relaxed) {
+                let i = vue.instantane();
+                let signal = avec_annonce(choisir(&i.etat, i.chaleur), annonces::eclat());
+                suivre(&mut station, &vue.cfg().led, signal, debut.elapsed());
             }
             // Jusqu'à la seconde suivante, pour un clignotement régulier
             std::thread::sleep(Duration::from_secs(1) - Duration::from_nanos(debut.elapsed().subsec_nanos().into()));
         }
     });
+}
+
+/// Le bouton « Tester » des réglages : fait clignoter la station quelques secondes. Bloque pendant ce temps.
+pub fn tester(adresse: &str, intensite: f64) -> Result<(), String> {
+    if ESSAI.swap(true, Relaxed) {
+        return Err("Un essai est déjà en cours.".into());
+    }
+    let resultat = essayer(&mut Station::new(adresse), intensite, || std::thread::sleep(Duration::from_millis(500)));
+    ESSAI.store(false, Relaxed);
+    resultat
+}
+
+fn essayer(station: &mut Station, intensite: f64, attendre: impl Fn()) -> Result<(), String> {
+    let absente = format!("La station ne répond pas à l'adresse « {} ».", station.adresse);
+    for eclat in 0..ECLATS_ESSAI {
+        let e = station.demander("status").map_err(|_| absente.clone())?;
+        let eteinte = e.mode == "stop";
+        if !eteinte && !e.live {
+            return Err("La LED est réglée à la main : je n'y touche pas. Éteignez-la depuis la station, puis \
+                        réessayez."
+                .into());
+        }
+        if eteinte && eclat > 0 {
+            break; // éteinte à la main pendant l'essai
+        }
+        let [r, g, b] = doser([ANNONCE, NOIR][eclat % 2], intensite);
+        station.demander(&format!("fix?r={r}&g={g}&b={b}&live=1")).map_err(|_| absente.clone())?;
+        attendre();
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -339,6 +393,49 @@ mod tests {
         ouvrir(&f).regler("stop", NOIR, false); // elle a redémarré : ce n'est pas un choix de l'utilisateur
         (600..660).for_each(|t| s.montrer(0, ROUGE, t as f64));
         assert_eq!((ouvrir(&f).rgb, s.echecs), (ROUGE, 0));
+    }
+
+    #[test]
+    fn coupee_rallumee_ou_deplacee() {
+        let ((premiere, f), (seconde, g)) = (fausse_station(), fausse_station());
+        let mut led = config::Led { active: false, adresse: premiere.adresse, intensite: 100.0 };
+        let (mut s, bleu) = (None, Some(Signal::fixe(0, BLEU)));
+        let mut secondes = |led: &config::Led, de: u64, a: u64| {
+            (de..a).for_each(|t| suivre(&mut s, led, bleu, Duration::from_secs(t)));
+        };
+        secondes(&led, 0, 20);
+        assert!(ouvrir(&f).requetes.is_empty());
+        led.active = true;
+        secondes(&led, 20, 30);
+        assert_eq!(ouvrir(&f).rgb, BLEU);
+        led.intensite = 20.0;
+        secondes(&led, 30, 31);
+        assert_eq!(ouvrir(&f).rgb, [0, 0, 51]); // aussitôt
+        led.active = false;
+        ouvrir(&f).requetes.clear();
+        secondes(&led, 31, 60);
+        assert!(ouvrir(&f).requetes.is_empty());
+        ouvrir(&f).regler("stop", NOIR, false); // l'extinction automatique
+        led.active = true;
+        secondes(&led, 60, 61);
+        assert_eq!(ouvrir(&f).rgb, [0, 0, 51]);
+        led.adresse = seconde.adresse;
+        ouvrir(&f).requetes.clear();
+        secondes(&led, 61, 70);
+        assert_eq!((ouvrir(&g).rgb, ouvrir(&f).requetes.len()), ([0, 0, 51], 0));
+    }
+
+    #[test]
+    fn un_essai_respecte_la_led_reglee_a_la_main() {
+        let (mut s, f) = fausse_station();
+        essayer(&mut s, 100.0, || {}).unwrap();
+        assert_eq!(ouvrir(&f).couleurs_recues(), ECLATS_ESSAI);
+        ouvrir(&f).regler("fix", ROUGE, false);
+        assert!(essayer(&mut s, 100.0, || {}).unwrap_err().contains("à la main"));
+        assert_eq!(ouvrir(&f).rgb, ROUGE);
+        assert_eq!(ouvrir(&f).couleurs_recues(), 0);
+        ouvrir(&f).muette = true;
+        assert!(essayer(&mut s, 100.0, || {}).unwrap_err().contains("ne répond pas"));
     }
 
     #[test]

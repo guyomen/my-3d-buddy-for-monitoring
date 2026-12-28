@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Réglages de la vigie</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="reglages.css">
+</head>
+<body>
+<main>
+  <h1>Réglages</h1>
+  <form id="reglages" novalidate>
+    <section class="carte">
+      <h2>Seuils</h2>
+      <p class="aide">Un champ vide : pas de seuil.</p>
+      <div class="defile"><table>
+        <thead><tr><th scope="col">Mesure</th><th scope="col">Attention</th><th scope="col">Alerte</th></tr></thead>
+        <tbody id="seuils"></tbody>
+      </table></div>
+    </section>
+    <section class="carte">
+      <h2>LED</h2>
+      <label class="coche"><input type="checkbox" id="led-active"> Allumer la LED de la station</label>
+      <div class="champ"><label for="led-adresse">Adresse (nom ou IP)</label>
+        <input type="text" id="led-adresse" spellcheck="false"></div>
+      <div class="champ"><label for="led-intensite">Intensité, en %</label>
+        <input type="number" id="led-intensite" step="any" min="1" max="100"></div>
+      <div class="essai">
+        <button type="button" id="tester">Tester</button>
+        <p id="essai" role="status"></p>
+      </div>
+    </section>
+    <section class="carte">
+      <h2>Annonces</h2>
+      <label class="coche"><input type="checkbox" id="annonces-bilan"> Faire le bilan après une partie</label>
+      <label class="coche"><input type="checkbox" id="annonces-nouvelle_version">
+        Prévenir d'une nouvelle version</label>
+      <div class="champ"><label for="annonces-pause">Proposer une pause après, en minutes (0 : jamais)</label>
+        <input type="number" id="annonces-pause" step="any" min="0"></div>
+    </section>
+    <section class="carte">
+      <h2>Capteurs</h2>
+      <div class="champ"><label for="capteurs-url">Adresse de LibreHardwareMonitor</label>
+        <input type="text" id="capteurs-url" spellcheck="false"></div>
+      <div class="champ"><label for="capteurs-intervalle">Secondes entre deux relevés</label>
+        <input type="number" id="capteurs-intervalle" step="any" min="0"></div>
+      <div class="champ"><label for="capteurs-historique">Minutes affichées dans les courbes</label>
+        <input type="number" id="capteurs-historique" step="any" min="0"></div>
+    </section>
+    <section class="carte">
+      <h2>Autres réglages</h2>
+      <p class="aide">Le reste se règle dans le fichier. Après l'avoir enregistré, revenez ici et cliquez sur
+        « Enregistrer » pour l'appliquer.</p>
+      <button type="button" id="ouvrir">Ouvrir config.toml</button>
+    </section>
+    <div class="pied">
+      <p id="erreur" role="alert"></p>
+      <p id="message" role="status"></p>
+      <button type="submit" class="principal">Enregistrer</button>
+      <button type="button" id="origine">Valeurs d'origine</button>
+    </div>
+  </form>
+</main>
+<script type="module" src="js/reglages.js"></script>
+</body>
+</html>
