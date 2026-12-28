@@ -1,5 +1,5 @@
 // Tout ce qu'un modèle 3D sait jouer, et ce que chaque humeur en fait. Ajouter un mouvement : une entrée dans ACTIONS, et son nom
-// dans HUMEURS. Les mouvements « conduits » (marche, saut…) sont demandés par la promenade : bureau/src/promenade.rs.
+// dans HUMEURS. Les mouvements « conduits » (marche, saut…) sont demandés par la promenade : vigie/src/promenade.rs.
 import { MathUtils } from "three";
 import { APPUI, TAU, flot, v3 } from "./squelette.js";
 
@@ -235,7 +235,7 @@ export const ACTIONS = {
     corps(t, s) { const o = Math.sin(t * Math.PI); s.appui = 2.2 * o; s.buste.z = -0.08 * o; s.tete.z = 0.08 * o; s.lacet = 0.3 * o; s.pli = 0.02 * Math.abs(Math.cos(t * Math.PI)); s.epaules[0] = Math.max(0, o) * 0.15; s.epaules[1] = Math.max(0, -o) * 0.15; },
   },
   applaudit: { duree: [2.5, 4], f: 2, d: "applaudir", g: "applaudir", visage: "joie", corps(t, s) { s.appui = 1.4 * Math.sin(t * Math.PI); s.tete.z = 0.08 * Math.sin(t * Math.PI); s.pli = 0.012 * Math.abs(Math.sin(t * TAU)); } },
-  // --- sur demande : « --action », dans bureau/src/annonces.rs, qui se sert aussi des autres
+  // --- sur demande : « --action », dans vigie/src/annonces.rs, qui se sert aussi des autres
   reprimande: {
     duree: [4.8, 4.8], f: 2.4, d: "accuse", g: "hanche", plier: true, visage: "fache",
     corps(t, s) { const vers = tendu(t), non = (1 - vers) * Math.sin(t * TAU * 1.9); s.buste.x = 0.06 + 0.14 * vers; s.buste.y = 0.2 * vers; s.tete.x = -0.04 * vers; s.tete.z = 0.08 + 0.04 * non; s.tete.y = -0.06 * non; s.appui = 0.9; },

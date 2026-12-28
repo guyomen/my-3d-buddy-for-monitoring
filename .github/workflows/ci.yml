@@ -16,9 +16,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: cargo test --locked
-        working-directory: bureau
+        working-directory: vigie
       - run: cargo clippy --locked --all-targets -- -D warnings
-        working-directory: bureau
+        working-directory: vigie
 
   release:
     if: github.ref_type == 'tag'
@@ -30,14 +30,14 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Le tag doit être la version de Cargo.toml
-        working-directory: bureau
+        working-directory: vigie
         run: |
           $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
           if ("v$version" -ne $env:GITHUB_REF_NAME) { throw "Tag $env:GITHUB_REF_NAME, mais version $version" }
 
       # « cargo build » ne fait que l'exe ; l'installateur demande l'outil de Tauri
       - name: Fabriquer
-        working-directory: bureau
+        working-directory: vigie
         run: |
           npx --yes @tauri-apps/cli@2.13.1 build -- --locked
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -53,7 +53,7 @@ jobs:
 
       - name: Installer LibreHardwareMonitor, comme quand on répond oui
         run: |
-          powershell.exe -NoProfile -ExecutionPolicy Bypass -File bureau/installateur/capteurs.ps1
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File vigie/installateur/capteurs.ps1
           if ($LASTEXITCODE) { throw "LibreHardwareMonitor n'a pas pu être installé" }
           schtasks.exe /query /tn LibreHardwareMonitor
 

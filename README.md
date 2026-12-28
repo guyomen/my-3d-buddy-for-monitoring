@@ -213,7 +213,7 @@ winget install --id Rustlang.Rustup -e --source winget
 
 ## Comment ça marche
 
-L'application est dans `bureau/` : du Rust, et [Tauri](https://v2.tauri.app/) pour les fenêtres. Ses pages sont dans `pages/`.
+L'application est dans `vigie/` : du Rust, et [Tauri](https://v2.tauri.app/) pour les fenêtres. Ses pages sont dans `pages/`.
 
 - `capteurs.rs` lit LibreHardwareMonitor, `etat.rs` compare aux seuils et en déduit l'humeur, `phrases.rs` choisit ce qu'elle
   dit (des phrases écrites d'avance, sans IA), `moniteur.rs` répète tout ça toutes les 2 secondes.
@@ -231,19 +231,19 @@ L'application est dans `bureau/` : du Rust, et [Tauri](https://v2.tauri.app/) po
 - Pour ajouter un dessin : un fichier dans `js/personnages/`, une ligne dans `js/personnage.js` et une dans `fenetres.rs`.
 - `js/modele/` affiche les modèles 3D, avec [three.js](https://threejs.org/) et [three-vrm](https://github.com/pixiv/three-vrm).
   Les mouvements sont écrits en code, dans `mouvements.js`, d'après les mesures du modèle. `modeles.rs` contrôle et range les fichiers.
-- Pour essayer l'application à côté de celle qui tourne : `cargo run -- --essai dossier`, dans `bureau/`. Ses réglages vont dans ce
+- Pour essayer l'application à côté de celle qui tourne : `cargo run -- --essai dossier`, dans `vigie/`. Ses réglages vont dans ce
   dossier. Absent de la version publiée.
 - Pour voir une humeur sans chauffer le PC : `python -m http.server 5070 --bind 127.0.0.1 -d pages` (ou un autre serveur de
   fichiers), puis `http://127.0.0.1:5070/?humeur=alerte` (`repos`, `tranquille`, `occupe`, `attention`, `attention-place`,
   `alerte`, `alerte-place`, `deconnecte`).
-- `node bureau/icones.mjs` refait l'icône de l'application, une longue-vue.
+- `node vigie/icones.mjs` refait l'icône de l'application, une longue-vue.
 
 ## Tests
 
-`cargo test` et `cargo clippy --all-targets`, dans `bureau/`.
+`cargo test` et `cargo clippy --all-targets`, dans `vigie/`.
 
 GitHub les relance à chaque envoi (`.github/workflows/ci.yml`). Pour publier une version : changez son numéro dans
-`bureau/Cargo.toml`, lancez les tests (ils mettent à jour `Cargo.lock`), puis envoyez le tag,
+`vigie/Cargo.toml`, lancez les tests (ils mettent à jour `Cargo.lock`), puis envoyez le tag,
 `v1.2.3` par exemple. GitHub fabrique alors l'installateur, l'essaie et crée la release, avec le texte de
 `.github/release.md`.
 

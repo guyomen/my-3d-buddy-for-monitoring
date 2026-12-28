@@ -1,6 +1,6 @@
 @echo off
 rem Compile la vigie et la copie ici : Vigie.exe. Il faut Rust et les outils C++ de Microsoft (voir README.md).
-cd /d "%~dp0bureau"
+cd /d "%~dp0vigie"
 set "PATH=%USERPROFILE%\.cargo\bin;%PATH%"
 cargo build --release
 if errorlevel 1 goto echec
