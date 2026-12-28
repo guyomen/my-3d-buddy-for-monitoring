@@ -10,7 +10,7 @@ const BAVARDAGE = { tranquille: 5, occupe: 5, repos: 0, attention: 15, alerte: I
 const SEUIL_GLISSER = 4, LIGNES = 64, COLONNES = 92;             // de la silhouette ; un dessin est carré, un modèle 3D est plus large
 const CALINS = ["Hihi, ça chatouille !", "Oh, merci ! ♥", "Encore, encore !", "J'adore ça ♪", "Tu me gâtes !"];
 const REVEILS = ["Hein ? Je ne dormais pas !", "Mmh… oh, coucou !", "Je me reposais juste les yeux !", "Oh, quelle belle sieste !"];
-const DUREE_CALIN = 3500, DUREE_REVEIL = 30000;                  // millisecondes
+const DUREE_CALIN = 3500, DUREE_REVEIL = 30000, REPOS_POSEE = 800;                  // millisecondes
 const $ = (id) => document.getElementById(id);
 
 const reglages = await invoke("reglages");
@@ -64,7 +64,15 @@ async function rafraichir() {
 setInterval(rafraichir, 1000);
 
 // ---------------------------------------------------------------- les caresses
-const caresse = creerCaresse(), auHasard = (liste) => liste[Math.floor(Math.random() * liste.length)];
+const auHasard = (liste) => liste[Math.floor(Math.random() * liste.length)];
+let caresse = creerCaresse(), bouge = false, posee = 0;         // posee : à partir de quand une caresse compte
+
+// Lancée contre un bord, sa fenêtre passe et repasse sous la souris : ce n'est pas une caresse
+function remuer(enCours) {
+  bouge = enCours;
+  posee = performance.now() + REPOS_POSEE;
+  caresse = creerCaresse();
+}
 
 function caresser(x, y) {
   const dort = etat.etat === "repos" && performance.now() >= reveil;
@@ -127,7 +135,7 @@ setInterval(envoyerSilhouette, 250);
 
 // ---------------------------------------------------------------- la souris
 listen("souris", (e) => personnage.regarder(...e.payload));
-listen("geste", (e) => personnage.conduire(e.payload));
+listen("geste", (e) => { remuer(Boolean(e.payload.geste)); personnage.conduire(e.payload); });
 listen("excuse", (e) => { excuse = { texte: e.payload, fin: performance.now() + 4000 }; afficherBulle(); });
 listen("annonce", (e) => {
   const [texte, duree, action] = e.payload;
@@ -140,12 +148,17 @@ listen("plafond", (e) => { plafond = e.payload; afficherBulle(); });
 listen("survol", (e) => { survol = e.payload; afficherBulle(); });
 addEventListener("contextmenu", (e) => { e.preventDefault(); invoke("menu"); });
 let appui = null, tenue = false;
-function lacher() { if (tenue) invoke("lacher"); tenue = false; }
+function lacher() {
+  if (!tenue) return;
+  tenue = false;
+  remuer(bouge);
+  invoke("lacher");
+}
 addEventListener("pointerdown", (e) => { if (e.button === 0 && e.target.localName === "canvas") appui = [e.screenX, e.screenY]; });
 addEventListener("pointermove", (e) => {
   if (!e.buttons) lacher();                    // relâchée sans qu'on nous l'ait dit
   // screenX : une fenêtre qui avance sous une souris immobile ne la caresse pas
-  if (!e.buttons && e.target.localName === "canvas" && etat && etat.etat !== "alerte" && caresse(e.screenX, e.screenY, performance.now())) {
+  if (!e.buttons && !bouge && performance.now() > posee && e.target.localName === "canvas" && etat && etat.etat !== "alerte" && caresse(e.screenX, e.screenY, performance.now())) {
     caresser(e.clientX, e.clientY);
   }
   if (appui && Math.hypot(e.screenX - appui[0], e.screenY - appui[1]) > SEUIL_GLISSER) { appui = null; tenue = true; personnage.porter(); invoke("deplacer"); }
