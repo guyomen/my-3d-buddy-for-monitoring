@@ -255,6 +255,35 @@ fn la_betise_s_arrete_quand_la_personne_revient() {
     }
 }
 
+#[test]
+fn une_betise_demandee_n_attend_pas() {
+    // Au pire moment : quelqu'un tape, la souris est sur elle, et le PC a un problème
+    let moment = Moment { grave: true, retenu: true, ..Moment::default() };
+    let essai = |p: &mut Promeneur, monde: &Monde| -> Vec<Farce> {
+        (0..(50.0 / DT) as usize).filter_map(|_| p.pas(DT, monde, &G, moment)).collect()
+    };
+    let petite = bureau(vec![fenetre(1, cadre(700.0, 700.0, 1100.0, 1000.0))]);
+    let large = bureau(vec![fenetre(1, cadre(5.0, 700.0, 1915.0, 1000.0))]); // pas la place de surfer
+    for mode in [Mode::Aventure, Mode::Chipie] {
+        for (monde, graine) in [&petite, &large].into_iter().flat_map(|m| (1..=20).map(move |g| (m, g))) {
+            // Du sol, il lui faut d'abord monter sur la fenêtre
+            let mut p = Promeneur::new(graine);
+            p.placer(500.0, 1032.0 - G.pieds, &G);
+            p.changer_mode(mode);
+            assert!(p.demander_une_betise());
+            assert!(!essai(&mut p, monde).is_empty() && !p.revient_bredouille(), "graine {graine}");
+            assert!(essai(&mut p, monde).is_empty()); // une seule
+        }
+    }
+    // Aucune fenêtre : elle le dit, une fois
+    let mut p = promeneur(Mode::Chipie, 500.0, 1032.0);
+    assert!(p.demander_une_betise() && essai(&mut p, &bureau(vec![])).is_empty());
+    assert!(p.revient_bredouille() && !p.revient_bredouille());
+    for mode in [Mode::Simple, Mode::Tete, Mode::Fenetre, Mode::Souris] {
+        assert!(!promeneur(mode, 500.0, 1032.0).demander_une_betise());
+    }
+}
+
 /// Saisi puis lancé ; vérifie à chaque image qu'on le voit, jusqu'à ce qu'il soit posé.
 fn lancer(p: &mut Promeneur, monde: &Monde, vitesse: (f64, f64)) -> (f64, f64) {
     p.saisir();

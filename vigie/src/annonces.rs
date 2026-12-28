@@ -16,10 +16,13 @@ const DUREE_ECLAT: Duration = Duration::from_secs(6);
 const DUREE_ACTION: f64 = 7.0; // secondes : le plus long d'une action, où elle ne part pas en promenade
 const ATTENTE_MAX: Duration = Duration::from_secs(15); // qu'elle finisse de grimper ou de sauter
 
+const BETISE: &str = "betise";
+
 pub const COMMANDES: [&str; 2] = ["--action", "--minuteur"];
 
-/// Ce qu'on peut demander, le mouvement de mouvements.js (« dire » n'en a pas), et ce qu'en dit « --help ».
-pub const ACTIONS: [(&str, &str, &str); 16] = [
+/// Ce qu'on peut demander, le mouvement de mouvements.js, et ce qu'en dit « --help ». « dire » n'a pas de mouvement, et la
+/// bêtise est l'affaire de la promenade.
+pub const ACTIONS: [(&str, &str, &str); 17] = [
     ("dire", "", "elle dit le texte, sans rien faire de spécial"),
     ("danser", "danse", "les poings en rythme"),
     ("disco", "disco", "un bras en l'air, puis l'autre"),
@@ -36,6 +39,7 @@ pub const ACTIONS: [(&str, &str, &str); 16] = [
     ("etirer", "etire", "les bras bien hauts"),
     ("paniquer", "agite", "elle agite les bras"),
     ("courir", "court", "elle court sur place"),
+    (BETISE, "", "elle pousse ou réduit une fenêtre (modes Aventure et Chipie)"),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -69,6 +73,7 @@ static ECLAT: Mutex<Option<Instant>> = Mutex::new(None);
 /// Une action attend ou se joue : la promenade s'arrête dès qu'elle peut, puis dit si elle est prête. Voir suivi.rs.
 static EN_SCENE: AtomicBool = AtomicBool::new(false);
 static PRETE: AtomicBool = AtomicBool::new(true);
+static BETISE_DEMANDEE: AtomicBool = AtomicBool::new(false);
 
 /// Peut venir de n'importe quel programme : sur une ligne, et pas trop long.
 fn nettoyer(texte: &str) -> String {
@@ -96,6 +101,11 @@ pub fn sonner(texte: &str) {
 
 pub fn en_scene() -> bool {
     EN_SCENE.load(Relaxed)
+}
+
+/// Une seule fois par demande.
+pub fn betise_demandee() -> bool {
+    BETISE_DEMANDEE.swap(false, Relaxed)
 }
 
 /// Elle est debout, sans rien faire d'autre : elle peut jouer l'action.
@@ -193,9 +203,9 @@ fn comprendre(arguments: &[String]) -> Option<Commande> {
 }
 
 /// « Réprimander » ou « reprimander » : les accents et les majuscules ne comptent pas.
-fn mouvement(demande: &str) -> Option<&'static str> {
+fn reconnaitre(demande: &str) -> Option<(&'static str, &'static str)> {
     let simple = demande.trim().to_lowercase().replace(['é', 'è', 'ê'], "e");
-    ACTIONS.iter().find(|(nom, ..)| *nom == simple).map(|(_, mouvement, _)| *mouvement)
+    ACTIONS.iter().find(|(nom, ..)| *nom == simple).map(|(nom, mouvement, _)| (*nom, *mouvement))
 }
 
 /// Celui qui a tapé la commande n'a pas de fenêtre où lire une erreur : c'est elle qui répond.
@@ -213,7 +223,11 @@ pub fn est_commande(arguments: &[String]) -> bool {
 pub fn executer(arguments: &[String]) {
     match comprendre(arguments) {
         Some(Commande::Action(demande, texte)) => {
-            let (action, quand) = (mouvement(&demande), Quand::Aussitot);
+            let (connue, quand) = (reconnaitre(&demande), Quand::Aussitot);
+            let action = connue.map(|(_, mouvement)| mouvement);
+            if connue.is_some_and(|(nom, _)| nom == BETISE) {
+                BETISE_DEMANDEE.store(true, Relaxed);
+            }
             ranger(&mut ouvrir(&FILE), Annonce { texte: nettoyer(&texte), action, quand, sonne: false });
             if action.is_none() {
                 annoncer(&inconnue(&demande), quand);
@@ -262,7 +276,8 @@ mod tests {
             assert!(joue.is_empty() || mouvements.contains(&format!("\n  {joue}: {{")), "{joue}");
             assert!(lisez_moi.contains(&format!("`{nom}`")), "{nom}");
         }
-        assert_eq!((mouvement("Réprimander"), mouvement("voler")), (Some("reprimande"), None));
+        assert_eq!(reconnaitre("Réprimander"), Some(("reprimander", "reprimande")));
+        assert_eq!((reconnaitre("Bêtise"), reconnaitre("voler")), (Some((BETISE, "")), None));
         assert!(inconnue(&"é".repeat(99)).chars().count() <= LONGUEUR_MAX && inconnue("").starts_with("Je sais"));
     }
 

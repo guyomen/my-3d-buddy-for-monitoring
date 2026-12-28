@@ -1,4 +1,5 @@
 //! Suit la souris 25 fois par seconde : la fenêtre du personnage devient cliquable ou traversable, et la promenade avance.
+use crate::annonces::Quand;
 use crate::commun::ouvrir;
 use crate::fenetres::{Bureau, PERSONNAGE};
 use crate::monde::{Gabarit, Monde};
@@ -16,6 +17,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTT
 use windows_sys::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetWindowRect, IsWindowVisible};
 
 const POSITION: &str = "position.json";
+const PAS_DE_BETISE: &str = "Une bêtise ? Il me faut un modèle 3D, en mode Aventure ou Chipie !";
 
 /// Où sont les pixels du personnage dans sa fenêtre, en pixels CSS. Une ligne = « 0011100… ».
 #[derive(Default, Deserialize)]
@@ -229,19 +231,28 @@ impl Promenade {
         let Releve { souris, cadre, echelle, .. } = *releve;
         self.trace.noter(dt, souris.x.into(), souris.y.into());
         let bureau = f.state::<Bureau>();
-        let mode = ouvrir(&bureau.choix).mode();
+        let (mode, en_3d) = {
+            let choix = ouvrir(&bureau.choix);
+            (choix.mode(), choix.en_3d())
+        };
         let g = ouvrir(&bureau.reperes).gabarit(echelle);
         if g.taille < 1.0 {
             // Un dessin, ou un modèle 3D qui se prépare : pas de promenade
             self.promeneur.changer_mode(Mode::Simple);
             self.porte = prise.is_some();
             annonces::est_prete(true);
+            if !en_3d && annonces::betise_demandee() {
+                annonces::annoncer(PAS_DE_BETISE, Quand::Aussitot);
+            }
             return;
         }
         if !self.promeneur.actif() {
             self.promeneur.placer(releve.milieu(), f64::from(cadre.top), &g);
         }
         self.promeneur.changer_mode(mode);
+        if annonces::betise_demandee() && !self.promeneur.demander_une_betise() {
+            annonces::annoncer(PAS_DE_BETISE, Quand::Aussitot);
+        }
         if mode != Mode::Simple {
             self.regarder_le_bureau(dt);
         }
@@ -309,6 +320,12 @@ impl Promenade {
         annonces::est_prete(p.pret()); // après son geste : la page doit savoir qu'elle s'est arrêtée
         if p.se_fache() {
             let _ = f.emit_to(PERSONNAGE, "fachee", ());
+        }
+        if p.revient_bredouille() {
+            annonces::annoncer(
+                "Pas moyen de faire une bêtise : je n'ai pas trouvé de fenêtre où grimper !",
+                Quand::Aussitot,
+            );
         }
         let excuse = p.excuse();
         if excuse != self.excuse {

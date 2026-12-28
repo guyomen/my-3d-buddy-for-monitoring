@@ -73,8 +73,10 @@ Le texte est facultatif, sauf pour `dire`.
 | `saluer` | coucou de la main | `etirer` | les bras bien hauts |
 | `applaudir` | bravo ! | `paniquer` | elle agite les bras |
 | `approuver` | le pouce levé | `courir` | elle court sur place |
+| `betise` | elle pousse ou réduit une fenêtre | | |
 
 Les mouvements sont pour les modèles 3D ; un dessin dit seulement le texte. Si elle est en train de grimper, elle finit d'abord.
+`betise` demande le mode *Aventure* ou *Chipie*, et une fenêtre pas trop grande où monter.
 
 `--help` rappelle tout ça dans le terminal, et `--version` donne la version.
 
@@ -157,7 +159,7 @@ En *Aventure* et en *Chipie*, il ne bouge plus si la souris est sur lui ou si le
 quand une application est en plein écran. Il ne monte pas sur une fenêtre agrandie : il n'y a pas de place au-dessus.
 
 Une chipie ne ferme jamais rien : un clic suffit pour tout remettre. Elle attend que personne ne touche au clavier ni à la souris,
-et ne recommence pas avant 2 minutes. Pour amuser quelqu'un avec, installez-la avec son accord : la vigie voit les programmes
+et ne recommence pas avant 2 minutes. Pour ne pas attendre : `--action betise`. Pour amuser quelqu'un avec, installez-la avec son accord : la vigie voit les programmes
 ouverts, et LibreHardwareMonitor ajoute un pilote au PC.
 
 ## Les humeurs

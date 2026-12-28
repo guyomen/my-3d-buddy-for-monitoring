@@ -26,6 +26,7 @@ const HAUTEUR_ACCROCHE: f64 = 1.7; // jusqu'où il attrape un rebord en sautant
 const SEUIL_LANCER: f64 = 800.0; // en dessous, on l'a posé
 const VITESSE_MAX: f64 = 3000.0;
 const REBOND: f64 = 0.45; // ce qu'il reste de vitesse après un bord d'écran : un rebond mou
+const PATIENCE: f64 = 40.0; // secondes pour trouver une fenêtre, quand on lui demande une bêtise
 const BOUDERIE: f64 = 5.5; // secondes sur place après s'être cogné : le temps de protester
 const MEMOIRE: f64 = 0.08; // secondes de trajet de la souris qui font son élan
 
@@ -249,6 +250,10 @@ pub struct Promeneur {
     /// Il vient de retomber après s'être cogné.
     fache: bool,
     prochaine_betise: f64,
+    /// On lui a demandé une bêtise : pendant combien de temps elle essaie encore.
+    envie_de_betise: f64,
+    /// Elle n'a pas trouvé où la faire.
+    bredouille: bool,
     porte_par_l_appui: f64,
     graine: u64,
 }
@@ -277,6 +282,8 @@ impl Promeneur {
             cogne: false,
             fache: false,
             prochaine_betise: 30.0,
+            envie_de_betise: 0.0,
+            bredouille: false,
             porte_par_l_appui: 0.0,
             graine: graine | 1,
         }
@@ -458,6 +465,10 @@ impl Promeneur {
             return None;
         }
         self.prochaine_betise -= dt;
+        if self.betise_demandee() {
+            self.envie_de_betise -= dt;
+            self.bredouille = !self.betise_demandee();
+        }
         self.porte_par_l_appui -= dt;
         let mut appuis = monde.appuis(g.taille);
         if self.mode == Mode::Tete {
@@ -478,7 +489,7 @@ impl Promeneur {
             Etat::Assis { reste } => {
                 let attend = moment.sieste || moment.grave || moment.retenu;
                 self.etat = Etat::Assis { reste: if attend { reste.max(3.0) } else { reste - dt } };
-                if reste <= 0.0 {
+                if reste <= 0.0 || self.betise_demandee() {
                     self.etat = Etat::Debout { reste: self.hasard(1.0, 2.0) };
                 }
             }
@@ -522,6 +533,7 @@ impl Promeneur {
                     self.etat = Etat::Marche { vers, puis };
                 }
             }
+            Mode::Aventure | Mode::Chipie if self.betise_demandee() && self.elan.x < 0.1 => self.decider(a),
             Mode::Aventure | Mode::Chipie if reste <= 0.0 && !moment.grave && !moment.retenu => self.decider(a),
             Mode::Souris | Mode::Aventure | Mode::Chipie => {}
         }
@@ -536,7 +548,7 @@ impl Promeneur {
         };
         self.etat = Etat::Marche { vers, puis };
         let reste = vers - self.x;
-        if !suit && (a.moment.grave || a.moment.retenu) {
+        if !suit && (a.moment.grave || a.moment.retenu) && !self.betise_demandee() {
             self.etat = Etat::Debout { reste: 1.5 };
             return;
         }
@@ -700,7 +712,11 @@ impl Promeneur {
     fn decider(&mut self, a: &Autour) {
         let Autour { monde, g, moment, .. } = *a;
         let Some(ici) = self.appui.and_then(|id| a.appui(id, self.x, 2.0)) else { return };
-        if moment.sieste {
+        let demandee = self.betise_demandee();
+        if demandee && self.tenter_une_betise(monde) {
+            return;
+        }
+        if moment.sieste && !demandee {
             self.etat = Etat::Regarde { reste: REGARD, puis: 10.0 };
             return;
         }
@@ -710,10 +726,10 @@ impl Promeneur {
         }
         let envie = self.hasard(0.0, 1.0);
         // La barre des tâches est son banc préféré
-        if !std::mem::take(&mut self.repose) && envie < if self.au_sol() { 0.4 } else { 0.22 } {
+        if !demandee && !std::mem::take(&mut self.repose) && envie < if self.au_sol() { 0.4 } else { 0.22 } {
             self.repose = true;
             self.etat = Etat::Regarde { reste: REGARD, puis: self.hasard(12.0, 45.0) };
-        } else if let (true, Some((depart, puis))) = (envie < 0.85, self.choisir_un_voyage(ici, a)) {
+        } else if let (true, Some((depart, puis))) = (envie < 0.85 || demandee, self.choisir_un_voyage(ici, a)) {
             self.etat = Etat::Marche { vers: depart, puis };
         } else {
             let (gauche, droite) = ici.marges(g);
@@ -762,6 +778,11 @@ impl Promeneur {
                 voyages.push((la.id, depart, Puis::Grimper(cible)));
             }
         }
+        // Une bêtise se fait sur une fenêtre
+        let fenetre = |v: &(Id, f64, Puis)| matches!(v.0, Id::Fenetre(_));
+        if self.betise_demandee() && voyages.iter().any(fenetre) {
+            voyages.retain(fenetre);
+        }
         // Pas d'aller-retour s'il y a mieux à faire
         if voyages.iter().any(|v| Some(v.0) != self.precedent) {
             voyages.retain(|v| Some(v.0) != self.precedent);
@@ -795,7 +816,23 @@ impl Promeneur {
         self.precedent = self.appui.take();
     }
 
-    // ------------------------------------------------------------ le mode chipie
+    // ------------------------------------------------------------ les bêtises
+
+    /// `false` si son mode ne le laisse pas aller de fenêtre en fenêtre.
+    pub fn demander_une_betise(&mut self) -> bool {
+        let possible = matches!(self.mode, Mode::Aventure | Mode::Chipie);
+        self.envie_de_betise = if possible { PATIENCE } else { 0.0 };
+        possible
+    }
+
+    fn betise_demandee(&self) -> bool {
+        self.envie_de_betise > 0.0
+    }
+
+    /// Une seule fois par demande : il n'a pas trouvé de fenêtre.
+    pub fn revient_bredouille(&mut self) -> bool {
+        std::mem::take(&mut self.bredouille)
+    }
 
     fn tenter_une_betise(&mut self, monde: &Monde) -> bool {
         let Some(Id::Fenetre(id)) = self.appui else { return false };
@@ -809,14 +846,20 @@ impl Promeneur {
             _ => {
                 let (gauche, droite) = (f.cadre.gauche - ecran.gauche, ecran.droite - f.cadre.droite);
                 let place = gauche.max(droite).min(320.0);
-                if place < 60.0 {
+                if place >= 60.0 {
+                    self.sens = if droite >= gauche { 1 } else { -1 };
+                    Betise::Surfer(place * f64::from(self.sens))
+                } else if self.betise_demandee() {
+                    Betise::Secouer
+                } else {
                     return false;
                 }
-                self.sens = if droite >= gauche { 1 } else { -1 };
-                Betise::Surfer(place * f64::from(self.sens))
             }
         };
         self.etat = Etat::Betise { genre, depart: f.cadre.gauche, t: 0.0 };
+        if self.betise_demandee() {
+            self.envie_de_betise = PATIENCE; // le temps de la finir
+        }
         self.prochaine_betise = self.hasard(120.0, 300.0);
         true
     }
@@ -831,8 +874,8 @@ impl Promeneur {
             }
         };
         let (fini, farce) = match genre {
-            // La personne revient : elle n'ose plus, et ne lui dispute pas la fenêtre
-            _ if !moment.personne => (true, None),
+            // La personne revient : elle n'ose plus, et ne lui dispute pas la fenêtre. Sauf si c'est elle qui l'a demandé
+            _ if !moment.personne && !self.betise_demandee() => (true, None),
             // Le temps de lire sa bulle
             Betise::Reduire if t < 1.2 => (false, None),
             Betise::Reduire => (true, Some(Farce::Reduire(id))),
@@ -843,6 +886,7 @@ impl Promeneur {
             Betise::Surfer(d) => (t >= 1.8, Some(Farce::Glisser(id, depart + (d * adoucir(t / 1.8)).round()))),
         };
         if fini {
+            self.envie_de_betise = 0.0;
             self.etat = Etat::Debout { reste: self.hasard(1.5, 4.0) };
         }
         farce
