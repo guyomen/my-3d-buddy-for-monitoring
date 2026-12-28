@@ -2,6 +2,7 @@ Un petit personnage flotte sur votre bureau et surveille le PC : températures, 
 
 ### Nouveau
 
+- **Corrigé** : après un geste trop vif, on ne pouvait plus la déplacer sans la relancer. Toutes les versions d'avant sont touchées.
 - **Une seule commande pour la faire parler et jouer** : `vigie.exe --action danser "Bravo !"`, ou `--action dire "Bravo !"` pour le texte seul. Elle remplace `--dire`, qui n'existe plus : changez-la dans vos scripts.
 - **Dans un terminal**, `vigie.exe --help` donne tout ce qu'on peut lui demander, avec chaque action, et `vigie.exe --version` la version installée.
 - **Le projet est sous licence MIT** : tout reste permis, en gardant le nom de l'auteur.
