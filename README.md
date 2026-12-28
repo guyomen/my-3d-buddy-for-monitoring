@@ -229,13 +229,15 @@ L'application est dans `vigie/` : du Rust, et [Tauri](https://v2.tauri.app/) pou
   parties) et `maj.rs` (les nouvelles versions). Ajouter une action : une ligne ici, et son mouvement dans `mouvements.js`.
 - `reglages.rs` écrit `config.toml` en gardant ses commentaires, puis chacun relit les réglages à son prochain tour.
 - `memoire.rs` regroupe les processus de Windows par programme ou par projet.
-- `fenetres.rs` : la fenêtre flottante, le menu, et la souris. La page envoie la silhouette du personnage ; 25 fois par
-  seconde, on regarde si la souris est dessus pour rendre la fenêtre cliquable ou traversable.
+- `fenetres.rs` crée les fenêtres et répond aux pages, `menu.rs` fait le menu et l'icône près de l'horloge, et `choix.rs`
+  retient ce qu'on y choisit.
+- `suivi.rs` suit la souris. La page envoie la silhouette du personnage ; 25 fois par seconde, on regarde si la souris est
+  dessus pour rendre la fenêtre cliquable ou traversable. C'est aussi lui qui fait avancer la promenade.
 - `promenade.rs` décide où va un modèle 3D, sans rien savoir de Windows : ses tests le font marcher des heures sur de faux
   bureaux. `ecran.rs` lit les vraies fenêtres, et fait les bêtises.
 - `js/personnage.js` anime le personnage choisi ; le reste ne lui parle que par `changer({ personnage, humeur, chaleur, … })`.
 - `js/sons.js` calcule les sons et la voix : il n'y a aucun fichier audio.
-- Pour ajouter un dessin : un fichier dans `js/personnages/`, une ligne dans `js/personnage.js` et une dans `fenetres.rs`.
+- Pour ajouter un dessin : un fichier dans `js/personnages/`, une ligne dans `js/personnage.js` et une dans `choix.rs`.
 - `js/modele/` affiche les modèles 3D, avec [three.js](https://threejs.org/) et [three-vrm](https://github.com/pixiv/three-vrm).
   Les mouvements sont écrits en code, dans `mouvements.js`, d'après les mesures du modèle. `modeles.rs` contrôle et range les fichiers.
 - Pour essayer l'application à côté de celle qui tourne : `cargo run -- --essai dossier`, dans `vigie/`. Ses réglages vont dans ce

@@ -3,6 +3,7 @@
 mod annonces;
 mod bilan;
 mod capteurs;
+mod choix;
 mod commun;
 mod config;
 mod console;
@@ -12,12 +13,14 @@ mod fenetres;
 mod led;
 mod maj;
 mod memoire;
+mod menu;
 mod minuteur;
 mod modeles;
 mod moniteur;
 mod phrases;
 mod promenade;
 mod reglages;
+mod suivi;
 
 use tauri::Manager;
 
@@ -62,7 +65,7 @@ fn main() {
             reglages::ouvrir_config,
             reglages::tester_led
         ])
-        .on_menu_event(|app, e| fenetres::choix(app, e.id().as_ref()))
+        .on_menu_event(|app, e| menu::clic(app, e.id().as_ref()))
         .setup(move |app| {
             if essai.is_none() && annonces::est_commande(&arguments) {
                 std::process::exit(0); // aucune vigie ouverte : on l'a peut-être quittée exprès
