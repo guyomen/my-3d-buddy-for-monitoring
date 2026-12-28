@@ -234,7 +234,8 @@ L'application est dans `vigie/` : du Rust, et [Tauri](https://v2.tauri.app/) pou
 - `suivi.rs` suit la souris. La page envoie la silhouette du personnage ; 25 fois par seconde, on regarde si la souris est
   dessus pour rendre la fenêtre cliquable ou traversable. C'est aussi lui qui fait avancer la promenade.
 - `promenade.rs` décide où va un modèle 3D, sans rien savoir de Windows : ses tests le font marcher des heures sur de faux
-  bureaux. `ecran.rs` lit les vraies fenêtres, et fait les bêtises.
+  bureaux. `monde.rs` décrit le bureau : où sont les fenêtres, et où l'on peut se tenir. `ecran.rs` lit les vraies fenêtres,
+  et fait les bêtises.
 - `js/personnage.js` anime le personnage choisi ; le reste ne lui parle que par `changer({ personnage, humeur, chaleur, … })`.
 - `js/sons.js` calcule les sons et la voix : il n'y a aucun fichier audio.
 - Pour ajouter un dessin : un fichier dans `js/personnages/`, une ligne dans `js/personnage.js` et une dans `choix.rs`.

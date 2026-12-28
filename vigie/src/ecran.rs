@@ -1,5 +1,5 @@
 //! Le bureau de Windows vu par la promenade : où sont les fenêtres et les écrans. Et le peu qu'une chipie a le droit d'y faire.
-use crate::promenade::{Cadre, Ecran, Fenetre, Monde};
+use crate::monde::{Cadre, Ecran, Fenetre, Monde};
 use std::mem::{size_of, zeroed};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};

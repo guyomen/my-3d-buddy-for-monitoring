@@ -1,8 +1,9 @@
 //! Suit la souris 25 fois par seconde : la fenêtre du personnage devient cliquable ou traversable, et la promenade avance.
 use crate::commun::ouvrir;
 use crate::fenetres::{Bureau, PERSONNAGE};
+use crate::monde::{Gabarit, Monde};
 use crate::moniteur::Vue;
-use crate::promenade::{Farce, Gabarit, Geste, Mode, Moment, Monde, Promeneur, Trace};
+use crate::promenade::{Farce, Geste, Mode, Moment, Promeneur, Trace};
 use crate::{annonces, ecran};
 use serde::Deserialize;
 use std::fs;

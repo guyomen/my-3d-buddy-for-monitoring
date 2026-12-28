@@ -16,6 +16,7 @@ mod memoire;
 mod menu;
 mod minuteur;
 mod modeles;
+mod monde;
 mod moniteur;
 mod phrases;
 mod promenade;

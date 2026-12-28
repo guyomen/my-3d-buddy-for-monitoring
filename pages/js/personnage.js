@@ -7,7 +7,7 @@ import * as miku from "./personnages/miku.js";
 import { lireModele } from "./source.js";
 
 // Chacun offre NOM et dessiner(etat, t), qui rend 64×64 couleurs « #rrggbb » ou null.
-// Les mêmes clés que dans vigie/src/fenetres.rs, qui en fait un menu.
+// Les mêmes clés que dans vigie/src/choix.rs, dont menu.rs fait un menu.
 const PERSONNAGES = { gabie, aurelie, miku }, IMAGES_PAR_SECONDE = 10;
 const MODELE = "modele:";                 // « modele:Nom » : un fichier Nom.vrm
 const INCONNU = { humeur: "deconnecte", nom: "", cause: "place", energie: 0 };      // avant le premier relevé

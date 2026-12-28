@@ -66,7 +66,7 @@ impl Annonce {
 static FILE: Mutex<VecDeque<Annonce>> = Mutex::new(VecDeque::new());
 /// Jusqu'à quand la LED clignote.
 static ECLAT: Mutex<Option<Instant>> = Mutex::new(None);
-/// Une action attend ou se joue : la promenade s'arrête dès qu'elle peut, puis dit si elle est prête. Voir fenetres.rs.
+/// Une action attend ou se joue : la promenade s'arrête dès qu'elle peut, puis dit si elle est prête. Voir suivi.rs.
 static EN_SCENE: AtomicBool = AtomicBool::new(false);
 static PRETE: AtomicBool = AtomicBool::new(true);
 
