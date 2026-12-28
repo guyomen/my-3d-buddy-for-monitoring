@@ -15,6 +15,8 @@ const DUREE_ECLAT: Duration = Duration::from_secs(6);
 const DUREE_ACTION: f64 = 7.0; // secondes : le plus long d'une action, où elle ne part pas en promenade
 const ATTENTE_MAX: Duration = Duration::from_secs(15); // qu'elle finisse de grimper ou de sauter
 
+pub const COMMANDES: [&str; 3] = ["--dire", "--action", "--minuteur"];
+
 /// Ce qu'on peut demander, et le mouvement de mouvements.js.
 const ACTIONS: [(&str, &str); 15] = [
     ("danser", "danse"),
@@ -184,6 +186,10 @@ fn comprendre(arguments: &[String]) -> Option<Commande> {
     correct.then(|| Commande::Minuteur(minutes, suite[1..].join(" ")))
 }
 
+pub fn noms_des_actions() -> [&'static str; ACTIONS.len()] {
+    ACTIONS.map(|(nom, _)| nom)
+}
+
 /// « Réprimander » ou « reprimander » : les accents et les majuscules ne comptent pas.
 fn mouvement(demande: &str) -> Option<&'static str> {
     let simple = demande.trim().to_lowercase().replace(['é', 'è', 'ê'], "e");
@@ -192,14 +198,14 @@ fn mouvement(demande: &str) -> Option<&'static str> {
 
 /// Celui qui a tapé la commande n'a pas de fenêtre où lire une erreur : c'est elle qui répond.
 fn inconnue(demande: &str) -> String {
-    let noms = ACTIONS.map(|(nom, _)| nom).join(", ");
+    let noms = noms_des_actions().join(", ");
     let demande: String = demande.chars().take(20).collect();
     if demande.is_empty() { format!("Je sais : {noms}.") } else { format!("« {demande} » ? Je sais : {noms}.") }
 }
 
 /// « --dire », « --action » ou « --minuteur » : s'adresse à la vigie déjà ouverte, sans jamais en ouvrir une.
 pub fn est_commande(arguments: &[String]) -> bool {
-    arguments.iter().any(|a| ["--dire", "--action", "--minuteur"].contains(&a.as_str()))
+    arguments.iter().any(|a| COMMANDES.contains(&a.as_str()))
 }
 
 pub fn executer(app: &AppHandle, arguments: &[String]) {

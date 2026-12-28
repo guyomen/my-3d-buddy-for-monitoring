@@ -59,6 +59,8 @@ Les actions, avec ou sans `--dire` : `danser`, `disco`, `sauter`, `tourner`, `sa
 `reprimander`, `bouder`, `douter`, `reflechir`, `etirer`, `paniquer`, `courir`. Elles sont pour les modèles 3D ; un dessin dit
 seulement le texte. Si elle est en train de grimper, elle finit d'abord.
 
+`--help` rappelle tout ça dans le terminal, et `--version` donne la version.
+
 Par exemple, pour savoir quand [Claude Code](https://code.claude.com/docs) a fini, dans `%USERPROFILE%\.claude\settings.json` :
 
 ```json

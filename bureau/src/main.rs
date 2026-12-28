@@ -4,6 +4,7 @@ mod annonces;
 mod bilan;
 mod capteurs;
 mod config;
+mod console;
 mod ecran;
 mod etat;
 mod fenetres;
@@ -27,6 +28,9 @@ fn dossier_d_essai(arguments: &[String]) -> Option<std::path::PathBuf> {
 
 fn main() {
     let arguments: Vec<String> = std::env::args().collect();
+    if let Some(texte) = console::reponse(&arguments) {
+        return console::ecrire(&texte);
+    }
     let essai = dossier_d_essai(&arguments);
     let mut vigie = tauri::Builder::default();
     if essai.is_none() {
