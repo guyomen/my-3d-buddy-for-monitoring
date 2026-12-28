@@ -7,10 +7,10 @@ use windows_sys::Win32::Graphics::Gdi::{EnumDisplayMonitors, GetMonitorInfoW, HD
 use windows_sys::Win32::System::SystemInformation::GetTickCount;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetForegroundWindow, GetWindowLongW, GetWindowRect,
-    GetWindowTextLengthW, HWND_TOPMOST, IsIconic, IsWindowVisible, SW_MINIMIZE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE,
-    SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, ShowWindowAsync, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-    WS_MINIMIZEBOX,
+    EnumWindows, GW_HWNDPREV, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetForegroundWindow, GetWindow, GetWindowLongW,
+    GetWindowRect, GetWindowTextLengthW, HWND_TOPMOST, IsIconic, IsWindowVisible, SW_MINIMIZE, SWP_ASYNCWINDOWPOS,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, ShowWindowAsync, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_MINIMIZEBOX,
 };
 
 // SAFETY, pour tout ce fichier : une fenêtre peut se fermer à tout moment ; Windows fait alors échouer l'appel, sans autre effet.
@@ -37,18 +37,28 @@ fn visible(hwnd: HWND) -> bool {
     }
 }
 
-/// Le bureau lui-même : au premier plan, il couvre l'écran sans être un jeu.
-fn est_le_fond(hwnd: HWND) -> bool {
+fn classe(hwnd: HWND) -> String {
     let mut nom = [0u16; 32];
     let n = unsafe { GetClassNameW(hwnd, nom.as_mut_ptr(), nom.len() as i32) };
-    matches!(String::from_utf16_lossy(&nom[..n.max(0) as usize]).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd")
+    String::from_utf16_lossy(&nom[..n.max(0) as usize])
+}
+
+/// Le bureau lui-même : au premier plan, il couvre l'écran sans être un jeu.
+fn est_le_fond(hwnd: HWND) -> bool {
+    matches!(classe(hwnd).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd")
+}
+
+/// Celle de l'écran principal, ou d'un autre.
+fn est_une_barre(hwnd: HWND) -> bool {
+    matches!(classe(hwnd).as_str(), "Shell_TrayWnd" | "Shell_SecondaryTrayWnd")
 }
 
 unsafe extern "system" fn noter_fenetre(hwnd: HWND, donnees: LPARAM) -> i32 {
     let fenetres = unsafe { &mut *(donnees as *mut Vec<Fenetre>) };
     let (style, etendu) = unsafe { (GetWindowLongW(hwnd, GWL_STYLE) as u32, GetWindowLongW(hwnd, GWL_EXSTYLE) as u32) };
     if visible(hwnd)
-        && etendu & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE) == 0
+        // « Toujours devant », comme nos réglages : il passerait derrière, on ne le verrait pas y grimper
+        && etendu & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST) == 0
         && unsafe { GetWindowTextLengthW(hwnd) } > 0
         && !est_le_fond(hwnd)
         && let Some(cadre) = cadre(hwnd)
@@ -111,10 +121,14 @@ pub fn placer(soi: isize, x: i32, y: i32) {
     unsafe { SetWindowPos(soi as HWND, std::ptr::null_mut(), x, y, 0, 0, options) };
 }
 
-/// Remet la fenêtre du personnage devant tout, barre des tâches comprise.
-pub fn devant(soi: isize) {
+/// Si une barre des tâches cache le personnage, le remet juste devant elle ; pas devant tout : il cacherait son propre menu.
+pub fn devant_la_barre(soi: isize) {
+    let dessus = |f: HWND| Some(unsafe { GetWindow(f, GW_HWNDPREV) }).filter(|f| !f.is_null());
+    // L'ordre peut changer pendant qu'on le lit : `take` évite de tourner en rond
+    let au_dessus = std::iter::successors(dessus(soi as HWND), |&f| dessus(f)).take(500);
+    let Some(barre) = au_dessus.filter(|&f| est_une_barre(f)).last() else { return };
     let options = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS;
-    unsafe { SetWindowPos(soi as HWND, HWND_TOPMOST, 0, 0, 0, 0, options) };
+    unsafe { SetWindowPos(soi as HWND, dessus(barre).unwrap_or(HWND_TOPMOST), 0, 0, 0, 0, options) };
 }
 
 /// Depuis combien de secondes personne n'a touché au clavier ni à la souris.

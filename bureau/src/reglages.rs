@@ -70,6 +70,7 @@ fn afficher(app: &AppHandle) -> tauri::Result<()> {
         .inner_size(640.0, 720.0)
         .min_inner_size(380.0, 400.0)
         .center()
+        .always_on_top(true) // comme le personnage, sinon il les cacherait
         .build()?;
     Ok(())
 }

@@ -669,7 +669,7 @@ impl Promenade {
                 (self.monde, self.age_monde) = (ecran::lire(self.fenetre), 0.0);
                 // La barre des tâches est « toujours devant », elle aussi : un clic dessus lui cacherait les jambes
                 if p.actif() && p.au_sol() && !self.monde.plein_ecran {
-                    ecran::devant(self.fenetre);
+                    ecran::devant_la_barre(self.fenetre);
                 }
             } else {
                 ecran::rafraichir(&mut self.monde);
