@@ -47,12 +47,17 @@ Tout se règle, ou se coupe, dans *Réglages…*, *Annonces*.
 
 ### Depuis un autre programme
 
-La vigie ouverte peut dire ce que vous voulez, ou lancer un minuteur. Si elle est fermée, il ne se passe rien.
+La vigie ouverte peut dire ce que vous voulez, jouer une action, ou lancer un minuteur. Si elle est fermée, il ne se passe rien.
 
 ```powershell
 & "$env:LOCALAPPDATA\Vigie\vigie.exe" --dire "La compilation est finie"
 & "$env:LOCALAPPDATA\Vigie\vigie.exe" --minuteur 20 "les pâtes"
+& "$env:LOCALAPPDATA\Vigie\vigie.exe" --action reprimander --dire "Les tests ont échoué !"
 ```
+
+Les actions, avec ou sans `--dire` : `danser`, `disco`, `sauter`, `tourner`, `saluer`, `applaudir`, `approuver`, `feter`,
+`reprimander`, `bouder`, `douter`, `reflechir`, `etirer`, `paniquer`, `courir`. Elles sont pour les modèles 3D ; un dessin dit
+seulement le texte. Si elle est en train de grimper, elle finit d'abord.
 
 Par exemple, pour savoir quand [Claude Code](https://code.claude.com/docs) a fini, dans `%USERPROFILE%\.claude\settings.json` :
 
@@ -198,8 +203,8 @@ L'application est dans `bureau/` : du Rust, et [Tauri](https://v2.tauri.app/) po
   dit (des phrases écrites d'avance, sans IA), `moniteur.rs` répète tout ça toutes les 2 secondes.
 - `led.rs` choisit la couleur de la LED et ne l'envoie que si elle change, ou pour la prolonger : la station l'éteint après
   10 secondes sans nouvelles.
-- `annonces.rs` : la file de ce qu'elle a à dire, et `--dire`. S'en servent `minuteur.rs`, `bilan.rs` (les parties) et `maj.rs`
-  (les nouvelles versions).
+- `annonces.rs` : la file de ce qu'elle a à dire ou à jouer, `--dire` et `--action`. S'en servent `minuteur.rs`, `bilan.rs` (les
+  parties) et `maj.rs` (les nouvelles versions). Ajouter une action : une ligne ici, et son mouvement dans `mouvements.js`.
 - `reglages.rs` écrit `config.toml` en gardant ses commentaires, puis chacun relit les réglages à son prochain tour.
 - `memoire.rs` regroupe les processus de Windows par programme ou par projet.
 - `fenetres.rs` : la fenêtre flottante, le menu, et la souris. La page envoie la silhouette du personnage ; 25 fois par

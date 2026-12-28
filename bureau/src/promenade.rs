@@ -290,6 +290,8 @@ pub struct Moment {
     pub sieste: bool,
     /// La souris est sur lui : il ne s'en va pas.
     pub retenu: bool,
+    /// On lui demande une action : il finit ce qu'il fait en l'air, se met debout et ne bouge plus.
+    pub en_scene: bool,
     /// Personne n'a touché au clavier ni à la souris depuis un moment : une bêtise ne gênera pas une phrase en cours.
     pub personne: bool,
     /// Où est la souris, de gauche à droite.
@@ -399,6 +401,12 @@ impl Promeneur {
                 || self.elan.x > 0.01
                 || self.ecart.x.abs() > 0.5
                 || self.assise.v.abs() > 0.01)
+    }
+
+    /// Debout et arrêté, ou là où on l'a mis : il peut jouer une action.
+    pub fn pret(&self) -> bool {
+        let debout = matches!(self.etat, Etat::Debout { .. }) && self.elan.x < 0.1 && self.assise.x < 0.1;
+        debout || self.mode == Mode::Simple || self.etat == Etat::Libre
     }
 
     pub fn au_sol(&self) -> bool {
@@ -529,6 +537,9 @@ impl Promeneur {
         let prise = g.pieds - g.prise; // des pieds aux mains, quand il est suspendu
         // Vers la droite si c'est positif : pendant un demi-tour, il finit d'abord son mouvement
         let avance = g.allure * self.elan.x.max(0.0) * self.cap.x.sin() / CAP.sin() * dt;
+        if moment.en_scene && matches!(self.etat, Etat::Marche { .. } | Etat::Regarde { .. } | Etat::Assis { .. }) {
+            self.etat = Etat::Debout { reste: 1.0 };
+        }
         match self.etat {
             Etat::Libre | Etat::Porte => {}
             Etat::Debout { reste } => {
@@ -538,7 +549,11 @@ impl Promeneur {
                 }
                 let presse = if moment.sieste { 4.0 } else { 1.0 };
                 self.etat = Etat::Debout { reste: reste - dt * presse };
-                if self.mode == Mode::Souris {
+                if moment.en_scene {
+                    self.etat = Etat::Debout { reste: reste.max(1.0) };
+                } else if self.mode == Mode::Fenetre {
+                    self.etat = Etat::Regarde { reste: REGARD, puis: f64::INFINITY }; // l'action est finie : il se rassoit
+                } else if self.mode == Mode::Souris {
                     if let (true, Some((vers, puis))) =
                         (reste <= 0.0, self.vers_la_souris(monde, &appuis, g, moment.souris, DEPART))
                     {
@@ -1108,6 +1123,32 @@ mod tests {
 
     /// Une heure de promenade pendant que les fenêtres bougent, s'ouvrent et se ferment : jamais hors de l'écran, jamais
     /// coincée, et jamais de téléportation.
+    #[test]
+    fn pour_une_action_elle_finit_de_grimper_puis_attend_debout() {
+        let monde = bureau(vec![fenetre(1, cadre(600.0, 300.0, 1100.0, 900.0))]);
+        let en_scene = Moment { en_scene: true, ..Moment::default() };
+        let mut p = promeneur(Mode::Aventure, 700.0, 1040.0);
+        passer(&mut p, &monde, 1.0);
+        let (id, monte) = (Id::Fenetre(1), 5.0 * G.taille / 9.0);
+        (p.etat, p.y) = (Etat::Grimpe { cible: Cible { id, dx: 100.0 } }, 300.0 + monte + G.pieds - G.prise);
+        assert!(!p.pret());
+        for _ in 0..60 * 12 {
+            p.pas(DT, &monde, &G, en_scene);
+            assert!(!matches!(p.etat, Etat::Chute { .. }), "elle est tombée");
+        }
+        assert!(p.pret() && p.appui == Some(id) && p.y == 300.0, "{:?}", p.etat);
+
+        // Assise sur une fenêtre, elle se lève, puis se rassoit
+        let mut p = promeneur(Mode::Fenetre, 700.0, 300.0);
+        p.lacher(&monde, &G);
+        passer(&mut p, &monde, 3.0);
+        assert!(p.geste().assise && !p.pret());
+        (0..60 * 2).for_each(|_| assert_eq!(p.pas(DT, &monde, &G, en_scene), None));
+        assert!(p.pret() && !p.geste().assise);
+        passer(&mut p, &monde, 3.0);
+        assert!(p.geste().assise);
+    }
+
     #[test]
     fn une_heure_de_promenade() {
         for graine in 1..=8 {

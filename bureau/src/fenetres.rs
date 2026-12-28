@@ -2,7 +2,7 @@
 use crate::ecran;
 use crate::moniteur::{Historique, Instantane, Vue};
 use crate::promenade::{Farce, Gabarit, Geste, Mode, Moment, Monde, Promeneur, Trace};
-use crate::{capteurs, maj, minuteur, modeles, reglages};
+use crate::{annonces, capteurs, maj, minuteur, modeles, reglages};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -640,6 +640,7 @@ impl Promenade {
             // Un dessin, ou un modèle 3D qui se prépare : pas de promenade
             self.promeneur.changer_mode(Mode::Simple);
             bureau.porte.store(false, Relaxed);
+            annonces::est_prete(true);
             return;
         }
         let p = &mut self.promeneur;
@@ -678,6 +679,7 @@ impl Promenade {
                 grave: matches!(instantane.etat.etat, "attention" | "alerte" | "deconnecte"),
                 sieste: instantane.etat.etat == "repos",
                 retenu,
+                en_scene: annonces::en_scene(),
                 personne: !appuye && ecran::inactivite() > 4.0,
                 souris: souris.x.into(),
             };
@@ -699,6 +701,7 @@ impl Promenade {
         if self.geste != Some(geste) && f.emit_to(PERSONNAGE, "geste", geste).is_ok() {
             self.geste = Some(geste);
         }
+        annonces::est_prete(p.pret()); // après son geste : la page doit savoir qu'elle s'est arrêtée
         let excuse = p.excuse();
         if excuse != self.excuse {
             self.excuse = excuse;

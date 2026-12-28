@@ -17,6 +17,7 @@ const VISAGES = {
       reflexion: { sourcils: { 21: 0.6, 23: 0.7 }, yeux: {}, bouche: { 16: 0.7 } },
       surprise: { sourcils: { 21: 1 }, yeux: { 30: 0.9 }, bouche: { 2: 0.55 } },
       triste: { sourcils: { 18: 1 }, yeux: { 32: 0.3 }, bouche: { 16: 0.6 } },
+      fache: { sourcils: { 20: 1 }, yeux: { 33: 0.7 }, bouche: { 16: 0.6, 17: 0.6 } },
     },
   },
   // Modèle chibi : c'est « Fun » qui ferme les yeux en souriant, « Joy » les ouvre grand.
@@ -29,6 +30,7 @@ const VISAGES = {
       reflexion: { sourcils: { Fcl_BRW_Sorrow: 0.6 }, yeux: { Fcl_EYE_Sorrow: 0.3 }, bouche: { Fcl_MTH_Small: 0.55 } },
       surprise: { sourcils: { Fcl_BRW_Surprised: 1 }, yeux: { Fcl_EYE_Spread: 1 }, bouche: { Fcl_MTH_Surprised: 0.4, Fcl_MTH_O: 0.5 } },
       triste: { sourcils: { Fcl_BRW_Sorrow: 1 }, yeux: { Fcl_EYE_Sorrow: 1 }, bouche: { Fcl_MTH_Sorrow: 0.8 } },
+      fache: { sourcils: { Fcl_BRW_Angry: 1 }, yeux: { Fcl_EYE_Angry: 0.8 }, bouche: { Fcl_MTH_Angry: 0.9 } },
     },
   },
   // Modèles VRoid : « Joy » ferme les yeux.
@@ -41,6 +43,7 @@ const VISAGES = {
       reflexion: { sourcils: { Fcl_BRW_Sorrow: 0.6 }, yeux: {}, bouche: { Fcl_MTH_Small: 0.6 } },
       surprise: { sourcils: { Fcl_BRW_Surprised: 1 }, yeux: { Fcl_EYE_Spread: 0.8 }, bouche: { Fcl_MTH_Surprised: 1 } },
       triste: { sourcils: { Fcl_BRW_Sorrow: 1 }, yeux: { Fcl_EYE_Sorrow: 0.9 }, bouche: { Fcl_MTH_Sorrow: 0.9 } },
+      fache: { sourcils: { Fcl_BRW_Angry: 1 }, yeux: { Fcl_EYE_Angry: 0.8 }, bouche: { Fcl_MTH_Angry: 0.9 } },
     },
   },
   nt: {
@@ -52,6 +55,7 @@ const VISAGES = {
       reflexion: { sourcils: { '困る': 0.6 }, yeux: {}, bouche: { 'う': 0.3 } },
       surprise: { sourcils: {}, yeux: {}, bouche: { 'お': 0.8 } },
       triste: { sourcils: { '困る': 1 }, yeux: { 'まばたき': 0.15 }, bouche: { '∧': 0.7 } },
+      fache: { sourcils: { '怒り': 1 }, yeux: {}, bouche: { '∧': 0.8 } },
     },
   },
   // Modèle inconnu : expressions standard du VRM, à intensité prudente. Pas de « relaxed » : selon
@@ -66,6 +70,7 @@ const VISAGES = {
       reflexion: { sourcils: { sad: 0.15 }, yeux: {}, bouche: { ou: 0.15 } },
       surprise: { sourcils: { surprised: 0.7 }, yeux: {}, bouche: { oh: 0.2 } },
       triste: { sourcils: { sad: 0.6 }, yeux: {}, bouche: {} },
+      fache: { sourcils: { angry: 0.8 }, yeux: {}, bouche: {} },
     },
   },
 };

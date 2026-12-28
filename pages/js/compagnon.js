@@ -129,7 +129,12 @@ setInterval(envoyerSilhouette, 250);
 listen("souris", (e) => personnage.regarder(...e.payload));
 listen("geste", (e) => personnage.conduire(e.payload));
 listen("excuse", (e) => { excuse = { texte: e.payload, fin: performance.now() + 4000 }; afficherBulle(); });
-listen("annonce", (e) => { const [texte, duree] = e.payload; annonce = { texte, fin: performance.now() + duree * 1000 }; personnage.saluer(); afficherBulle(); });
+listen("annonce", (e) => {
+  const [texte, duree, action] = e.payload;
+  if (texte) annonce = { texte, fin: performance.now() + duree * 1000 };
+  if (action) personnage.agir(action, duree); else personnage.saluer();
+  afficherBulle();
+});
 listen("plafond", (e) => { plafond = e.payload; afficherBulle(); });
 listen("survol", (e) => { survol = e.payload; afficherBulle(); });
 addEventListener("contextmenu", (e) => { e.preventDefault(); invoke("menu"); });

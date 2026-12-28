@@ -95,6 +95,8 @@ export function creerPersonnage(toile, etat = INCONNU) {
     porter() { modele?.porter(); },
     /** Un signe de la main, pour une annonce. */
     saluer() { modele?.saluer(); },
+    /** Un mouvement de mouvements.js, demandé par « --action » ; duree en secondes. */
+    agir(nom, duree) { modele?.agir(nom, duree); },
     /** Contente qu'on la caresse ; un dessin n'a que les cœurs de la page. */
     caresser() { modele?.caresser(); },
     /** Ce que la promenade lui fait faire : { geste, sens, assise }, voir bureau/src/promenade.rs. */

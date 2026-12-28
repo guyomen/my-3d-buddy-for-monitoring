@@ -142,6 +142,7 @@ export async function creerModele(toile, octets) {
     },
     porter() { corps.porter(true); },
     saluer() { corps.saluer(); },
+    agir(nom, duree) { if (!reduit.matches) corps.agir(nom, duree); },
     caresser() { if (!reduit.matches) corps.caresser(); },
     corps, avancer, dessiner,
     liberer() {

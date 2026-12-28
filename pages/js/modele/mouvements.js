@@ -7,6 +7,7 @@ const { smoothstep, degToRad: rad } = MathUtils;
 const { lerp } = MathUtils;
 export const DUREE_HISSE = 1.1;                               // la même que dans promenade.rs
 const bosse = (t, debut, duree) => { const u = (t - debut) / duree; return u > 0 && u < 1 ? 4 * u * (1 - u) : 0; };
+const tendu = (t) => { const u = t % 2.4; return smoothstep(u, 1.2, 1.4) * (1 - smoothstep(u, 2.1, 2.4)); };          // le doigt accusateur : 0 levé, 1 pointé vers vous
 
 // Pose d'un bras, écrite pour le gauche et reflétée pour le droit. m : mesures (voir squelette.js) ; t : temps ; i : 0 à gauche, 1 à
 // droite. main : où va le poignet ; coude, doigts et paume : des directions ; forme : voir MAINS.
@@ -128,6 +129,21 @@ export const POSES = {
     const y = m.E.y - 0.4 * m.B;
     return { main: v3(m.E.x + 0.5 * m.B, y + 0.02 * m.B * Math.sin(t * 2.5), m.E.z + 0.38 * m.B), coude: v3(0.2, -1, -0.4), doigts: v3(0.85, 0.2, 0.45), paume: v3(-0.1, 1, 0.3), forme: "offerte" };
   },
+  // L'index levé fait « non, non », puis se tend vers vous
+  accuse(m, t) {
+    const vers = tendu(t), non = (1 - vers) * Math.sin(t * TAU * 1.9), x = Math.max(m.E.x + 0.3 * m.B, m.joue + 0.12 * m.B);
+    return {
+      main: v3(x + (0.05 * non + 0.12 * vers) * m.B, m.E.y + (0.16 - 0.12 * vers) * m.B, m.E.z + (0.38 + 0.36 * vers) * m.B),
+      coude: v3(0.8, -1, -0.2), doigts: v3(0.4 * non + 0.35 * vers, 1 - 0.85 * vers, 0.1 + 0.9 * vers), paume: v3(-0.1, -vers, 1 - vers), forme: "index",
+    };
+  },
+  pouce(m, t) {
+    const x = Math.max(m.E.x + 0.34 * m.B, m.joue + 0.1 * m.B);
+    return { main: v3(x, m.E.y + (0.02 + 0.02 * Math.sin(t * 5)) * m.B, m.E.z + 0.42 * m.B), coude: v3(0.6, -1, -0.2), doigts: v3(-0.8, 0.1, 0.6), pouce: v3(0.15, 1, 0.1), forme: "pouce" };
+  },
+  poing(m, t) {
+    return { ...POSES.haut(m, t * 3), forme: "poing" };
+  },
   agite(m, t, i) {
     const o = Math.sin(t * TAU * 2.1 + i * 0.6);
     return {
@@ -184,6 +200,20 @@ export const ACTIONS = {
     corps(t, s) { const o = Math.sin(t * Math.PI); s.appui = 2.2 * o; s.buste.z = -0.08 * o; s.tete.z = 0.08 * o; s.lacet = 0.3 * o; s.pli = 0.02 * Math.abs(Math.cos(t * Math.PI)); s.epaules[0] = Math.max(0, o) * 0.15; s.epaules[1] = Math.max(0, -o) * 0.15; },
   },
   applaudit: { duree: [2.5, 4], f: 2, d: "applaudir", g: "applaudir", visage: "joie", corps(t, s) { s.appui = 1.4 * Math.sin(t * Math.PI); s.tete.z = 0.08 * Math.sin(t * Math.PI); s.pli = 0.012 * Math.abs(Math.sin(t * TAU)); } },
+  // --- sur demande : « --action », dans bureau/src/annonces.rs, qui se sert aussi des autres
+  reprimande: {
+    duree: [4.8, 4.8], f: 2.4, d: "accuse", g: "hanche", plier: true, visage: "fache",
+    corps(t, s) { const vers = tendu(t), non = (1 - vers) * Math.sin(t * TAU * 1.9); s.buste.x = 0.06 + 0.14 * vers; s.buste.y = 0.2 * vers; s.tete.x = -0.04 * vers; s.tete.z = 0.08 + 0.04 * non; s.tete.y = -0.06 * non; s.appui = 0.9; },
+  },
+  boude: {
+    duree: [6, 6], f: 1.7, d: "hanche", g: "hanche", visage: "fache", regard: [0.9, 0.35],
+    corps(t, s) { s.lacet = 0.45; s.tete.y = 0.4; s.tete.x = -0.1; s.tete.z = 0.06; s.epaules[0] = s.epaules[1] = 0.12; s.appui = -1; pas(s, Math.PI * (Math.floor(t * 2) % 4 < 3 ? t * 4 % 2 : 0) / 2, 0.02); },
+  },
+  fete: {
+    duree: [3.5, 3.5], f: 2.4, d: "poing", g: "poing", plier: true, visage: "joie",
+    corps(t, s) { const u = t % 0.7; s.saut = 0.05 * bosse(u, 0.22, 0.38); s.pli = 0.03 * bosse(u, 0, 0.26); s.tete.z = 0.09 * Math.sin(t * TAU / 1.4); s.tete.x = -0.08; },
+  },
+  approuve: { duree: [3, 3], f: 2, d: "pouce", g: "hanche", plier: true, visage: "content", corps(t, s) { s.tete.x = 0.1 * bosse(t, 0.5, 0.4) + 0.1 * bosse(t, 1, 0.4); s.tete.z = -0.1; s.buste.y = 0.1; s.appui = -1; } },
   // --- quelque chose ne va pas
   joues: { duree: [5, 8], f: 1.7, d: "joue", g: "joue", visage: "triste", corps(t, s) { s.tete.y = 0.25 * flot(t * 1.6, 0.5); s.tete.x = 0.07; s.buste.x = 0.05; s.buste.z = 0.05 * Math.sin(t * 2.2); s.appui = 0.9 * Math.sin(t * 2.2); s.epaules[0] = s.epaules[1] = 0.12; } },
   cherche: { duree: [4, 6], f: 1.7, libre: true, d: "visiere", visage: "reflexion", corps(t, s) { const o = Math.sin(t * 1.6); s.tete.y = 0.42 * o; s.buste.y = 0.22 * o; s.lacet = 0.45 * Math.sin(t * 1.6 - 0.4); s.buste.x = 0.12; s.appui = o; } },

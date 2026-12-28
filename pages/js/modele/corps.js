@@ -133,6 +133,13 @@ export class Corps {
   /** Un signe de la main, sauf si elle est occupée à marcher, à grimper ou si on la tient. */
   saluer() { if (!this.portee && !this.geste) this.jouer("coucou"); }
 
+  /** Une action demandée. La promenade s'est arrêtée avant ; duree : le temps qu'elle attend. */
+  agir(nom, duree) {
+    if (this.portee || this.geste) return;
+    this.jouer(nom);
+    this.action.duree = Math.min(this.action.duree, duree);
+  }
+
   /** Un mouvement joyeux, aux mêmes conditions que le salut. Assise, elle ne peut qu'applaudir. */
   caresser() { if (!this.portee && !this.geste) this.jouer(this.surSiege ? "applaudit" : auHasard(["saute", "applaudit", "tour"])); }
 
