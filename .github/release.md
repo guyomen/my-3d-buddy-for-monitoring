@@ -2,6 +2,11 @@ Un petit personnage flotte sur votre bureau et surveille le PC : températures, 
 
 ### Nouveau
 
+- **Dans un terminal**, `vigie.exe --version` donne la version installée, et `vigie.exe --help` tout ce qu'on peut lui demander.
+- **Le projet passe sous licence MIT** : tout reste permis, en gardant le nom de l'auteur.
+
+Et depuis la 1.1.0 :
+
 - **Elle vous parle** : des minuteurs (clic droit, *Minuteur*), le bilan de vos parties en plein écran, un rappel de pause si vous voulez, et un mot quand une nouvelle version sort.
 - **D'autres programmes peuvent la faire parler et jouer** : `vigie.exe --action danser --dire "La compilation est finie"`. Quinze actions pour les modèles 3D, de *danser* à *réprimander* : [la liste](https://github.com/guyomen/my-3d-buddy-for-monitoring#depuis-un-autre-programme).
 - **Une fenêtre des réglages** : clic droit, *Réglages…*. Les seuils, la LED et les annonces changent sans relancer la vigie.
