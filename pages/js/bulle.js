@@ -15,19 +15,21 @@ export function creerBulle() {
 
     /** Montre la phrase du PC pendant un moment. Les durées sont en millisecondes. */
     bavarder(duree) { finPhrase = performance.now() + duree; },
-    dire(priorite, texte, duree) { dits[priorite] = { texte, fin: performance.now() + duree }; },
+    /** reponses : proposer de répondre, à un message du téléphone. */
+    dire(priorite, texte, duree, reponses = false) { dits[priorite] = { texte, reponses, fin: performance.now() + duree }; },
     taire(...priorites) { for (const p of priorites) delete dits[p]; },
 
     /** erreur : passe avant tout le reste. */
     afficher(etat, phrase, erreur) {
       const maintenant = performance.now();
       for (const p of PRIORITES) if (maintenant > dits[p]?.fin) delete dits[p];
-      const dit = dits[PRIORITES.find((p) => dits[p])]?.texte;
+      const { texte: dit, reponses } = dits[PRIORITES.find((p) => dits[p])] ?? {};
       $("bulle").hidden = !(erreur || dit || (etat && (this.survol || maintenant < finPhrase)));
       $("phrase").textContent = insecable(erreur ?? dit ?? phrase ?? "");
       $("gourmands").hidden = Boolean(erreur ?? dit) || !etat?.gourmands;
       $("gourmands").textContent = insecable(`Surtout : ${etat?.gourmands}.`);
-      $("resume").hidden = !this.survol || !etat?.releve;
+      $("reponses").hidden = Boolean(erreur) || !reponses;
+      $("resume").hidden = !this.survol || !etat?.releve || !$("reponses").hidden;      // sinon, la bulle serait trop haute
       if (etat?.releve) {
         const { cpu_temperature: cpu, gpu_temperature: gpu, ram } = etat.mesures;
         $("resume").textContent = `CPU ${degres(cpu)} · GPU ${degres(gpu)} · RAM ${pourcent(ram)}`;

@@ -48,8 +48,8 @@ Tout se règle, ou se coupe, dans *Réglages…*, *Annonces*.
 ### Avec du son
 
 Elle fait « dring » quand un minuteur sonne, et joue quelques notes quand le PC a un problème. Ce qu'elle a à dire, elle le babille
-aussi, avec une petite voix de jeu vidéo, différente pour chaque personnage. Pendant un jeu en plein écran, seuls les minuteurs
-et les alertes sonnent encore. Les sons et la voix se coupent séparément, et le volume se règle, dans *Réglages…*, *Sons*.
+aussi, avec une petite voix de jeu vidéo, différente pour chaque personnage. Pendant un jeu en plein écran, seuls les minuteurs,
+les messages du téléphone et les alertes sonnent encore. Les sons et la voix se coupent séparément, et le volume se règle, dans *Réglages…*, *Sons*.
 
 ### Depuis un autre programme
 
@@ -91,6 +91,31 @@ Par exemple, pour savoir quand [Claude Code](https://code.claude.com/docs) a fin
   }
 }
 ```
+
+## Sur le téléphone
+
+Une page web, pour un téléphone sur le même wifi : l'état du PC, et de quoi faire parler la vigie. Quelqu'un de la maison peut
+ainsi laisser un message, et choisir le mouvement qui va avec. Éteint au départ.
+
+1. Clic droit, *Téléphone…*, cochez *Ouvrir la vigie aux téléphones de la maison*. Si Windows demande une autorisation, acceptez-la.
+2. Scannez le QR code avec le téléphone.
+3. Dans le menu de son navigateur, *Ajouter à l'écran d'accueil*.
+
+L'état du PC reste en haut. Dessous, deux onglets : *Discussion*, pour lui envoyer un message, et *Stats*, pour les jauges.
+
+Sur le PC, la vigie fait « dring » et dit le message. Sa bulle propose quelques réponses, d'un clic ; pour en écrire une autre, ou
+relire les messages, c'est dans *Téléphone…*. Un message passe même pendant un jeu en plein écran, sans le mouvement. Quitter la
+vigie oublie la conversation.
+
+- **La page ne s'ouvre pas** : dans les paramètres de Windows, *Réseau et Internet*, votre connexion doit être un *Réseau privé*.
+  Puis, dans *Autoriser une application via le pare-feu*, cochez *Privé* pour la vigie.
+- **Elle ne s'ouvre plus, un autre jour** : l'adresse du PC a pu changer. Scannez le nouveau code, ou réservez-lui une adresse dans
+  votre box.
+- Le QR code contient une clé : qui l'a peut lire les capteurs et faire parler la vigie, rien d'autre. *Changer le code* la retire à tout
+  le monde. Les bêtises sont refusées, et les programmes ouverts ne sont pas montrés.
+- Les échanges ne sont pas chiffrés : à n'utiliser que chez soi. La vigie ne répond qu'aux adresses d'un réseau privé.
+- Pas de notification, et un modèle 3D y est remplacé par Gabie.
+- Le port, 8765, se change dans `%APPDATA%\Vigie\telephone.json`, vigie fermée.
 
 ## LibreHardwareMonitor
 
@@ -230,6 +255,8 @@ L'application est dans `vigie/` : du Rust, et [Tauri](https://v2.tauri.app/) pou
   10 secondes sans nouvelles.
 - `annonces.rs` : la file de ce qu'elle a à dire ou à jouer, et `--action`. S'en servent `minuteur.rs`, `bilan.rs` (les
   parties) et `maj.rs` (les nouvelles versions). Ajouter une action : une ligne ici, et son mouvement dans `mouvements.js`.
+- `telephone.rs` décide ce que le téléphone peut voir et demander, et `serveur.rs` est le petit serveur web qui le lui transmet. Ses
+  pages : `mobile.html` sur le téléphone, `telephone.html` sur le PC. Une version de `cargo run` ne s'ouvre qu'à ce PC.
 - `reglages.rs` écrit `config.toml` en gardant ses commentaires, puis chacun relit les réglages à son prochain tour.
 - `memoire.rs` regroupe les processus de Windows par programme ou par projet.
 - `fenetres.rs` crée les fenêtres et répond aux pages, `menu.rs` fait le menu et l'icône près de l'horloge, et `choix.rs`

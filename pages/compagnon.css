@@ -15,6 +15,13 @@ canvas.modele.tete { height: calc((100vh - 165px) * 0.9); margin-top: 0; }
 .bulle p { margin: 0; }
 .bulle #gourmands { margin-top: 4px; font-size: 13px; overflow-wrap: anywhere; }
 .bulle #resume { margin-top: 4px; color: var(--encre-2); font-size: 12px; }
+/* Un message du téléphone : de quoi y répondre d'un clic */
+#reponses { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; margin-top: 6px; }
+#reponses[hidden] { display: none; }
+#reponses button { padding: 2px 8px; border: 1px solid var(--bord); border-radius: 8px; background: none; color: inherit; font: inherit; font-size: 13px; white-space: nowrap; cursor: pointer; }
+#reponses button:hover { background: var(--bord); color: var(--surface); }
+/* Petit personnage : les réponses prennent deux lignes, et le message le plus long doit tenir au-dessus */
+@media (max-width: 330px) { .bulle:has(#reponses:not([hidden])) #phrase { font-size: 12px; line-height: 1.25; } }
 .bulle::after { content: ""; position: absolute; bottom: -7px; left: calc(50% - 6px); width: 10px; height: 10px; border: solid var(--bord); border-width: 0 2px 2px 0; background: var(--surface); transform: rotate(45deg); }
 /* Les cœurs d'une caresse */
 .coeur { position: fixed; z-index: 2; pointer-events: none; color: #ff5c8a; font-size: 16px; text-shadow: 0 0 2px var(--surface); opacity: 0; animation: monter 1.2s ease-out forwards; }

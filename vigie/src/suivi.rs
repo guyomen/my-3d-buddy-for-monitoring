@@ -26,10 +26,15 @@ pub struct Masque {
     y: f64,
     cellule: f64,
     lignes: Vec<String>,
+    /// Les réponses proposées dans la bulle : gauche, haut, largeur, hauteur.
+    boutons: Option<[f64; 4]>,
 }
 
 impl Masque {
     fn touche(&self, x: f64, y: f64) -> bool {
+        if self.boutons.is_some_and(|[gauche, haut, l, h]| x >= gauche && x < gauche + l && y >= haut && y < haut + h) {
+            return true;
+        }
         let (colonne, ligne) = ((x - self.x) / self.cellule, (y - self.y) / self.cellule);
         colonne >= 0.0
             && ligne >= 0.0
@@ -351,7 +356,7 @@ mod tests {
 
     #[test]
     fn le_masque_suit_les_pixels() {
-        let m = Masque { x: 10.0, y: 20.0, cellule: 3.0, lignes: vec!["010".into(), "111".into()] };
+        let m = Masque { x: 10.0, y: 20.0, cellule: 3.0, lignes: vec!["010".into(), "111".into()], boutons: None };
         for (x, y, attendu) in [
             (14.0, 21.0, true),
             (11.0, 21.0, false),
@@ -363,6 +368,8 @@ mod tests {
         ] {
             assert_eq!(m.touche(x, y), attendu, "{x},{y}");
         }
+        let bulle = Masque { boutons: Some([5.0, 2.0, 20.0, 8.0]), ..m };
+        assert!(bulle.touche(6.0, 3.0) && bulle.touche(14.0, 21.0) && !bulle.touche(6.0, 11.0));
         assert!(!Masque::default().touche(0.0, 0.0)); // avant la première image, rien n'est cliquable
     }
 }

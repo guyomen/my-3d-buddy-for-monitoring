@@ -10,6 +10,9 @@ tauri-build = "2.8"
 
 [dependencies]
 base64 = "0.23"
+# Le code secret du téléphone
+getrandom = "0.4"
+qrcode = { version = "0.15", default-features = false, features = ["svg"] }
 # custom-protocol : les pages sont dans le .exe, « cargo build » suffit (pas besoin de tauri-cli)
 tauri = { version = "2.13", features = ["custom-protocol", "tray-icon"] }
 tauri-plugin-autostart = "2.7"

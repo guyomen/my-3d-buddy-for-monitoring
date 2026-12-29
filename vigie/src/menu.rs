@@ -2,7 +2,7 @@
 use crate::choix::{Choix, LUEUR, MODELE, MODES, PERSONNAGES, PIEDS, TAILLES, cle_taille};
 use crate::commun::{explorer, ouvrir};
 use crate::fenetres::{Bureau, PERSONNAGE, ouvrir_mesures, redimensionner};
-use crate::{capteurs, maj, minuteur, modeles, reglages};
+use crate::{capteurs, maj, minuteur, modeles, reglages, telephone};
 use std::{fs, os::windows::ffi::OsStrExt};
 use tauri::menu::{CheckMenuItem, IsMenuItem, Menu as MenuTauri, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -62,6 +62,7 @@ impl Menu {
                 &demarrage,
                 &ligne("capteurs", "Relancer LibreHardwareMonitor")?,
                 &version,
+                &ligne("telephone", "Téléphone…")?,
                 &ligne("reglages", "Réglages…")?,
                 &PredefinedMenuItem::separator(app)?,
                 &ligne("quitter", "Quitter")?,
@@ -155,6 +156,7 @@ pub fn clic(app: &AppHandle, id: &str) {
                 }
             });
         }
+        "telephone" => telephone::montrer(app),
         "reglages" => reglages::ouvrir(app),
         maj::LIGNE => maj::choisir(),
         "ajouter" => {

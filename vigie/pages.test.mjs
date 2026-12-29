@@ -61,3 +61,18 @@ test("dans la bulle, le plus important passe devant", () => {
   bulle.dire("excuse", "Déjà dit", -1);                          // son temps est passé
   assert.equal(lire(), "Hihi");
 });
+
+test("un message du téléphone propose de répondre", () => {
+  const elements = {};
+  globalThis.document = { getElementById: (id) => (elements[id] ??= { style: {}, offsetTop: 10 }) };
+  const bulle = creerBulle(), etat = { phrase: "Tout va bien.", mesures: {}, releve: {} };
+  const lire = (erreur = null) => { bulle.afficher(etat, etat.phrase, erreur); return [elements.phrase.textContent, !elements.reponses.hidden, !elements.resume.hidden]; };
+  bulle.survol = true;
+  bulle.dire("excuse", "Oups", 1000);
+  assert.deepEqual(lire(), ["Oups", false, true]);
+  bulle.dire("annonce", "À table", 1000, true);
+  assert.deepEqual(lire(), ["À table", true, false]);
+  assert.deepEqual(lire("config.toml"), ["config.toml", false, true]);
+  bulle.taire("annonce");
+  assert.deepEqual(lire(), ["Oups", false, true]);
+});

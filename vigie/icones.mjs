@@ -1,5 +1,6 @@
-// Fabrique icons/icon.ico : node icones.mjs. Une longue-vue, pour l'application elle-même, quel que soit le personnage choisi.
+// Fabrique icons/icon.ico et ../pages/icone.png : node icones.mjs. Une longue-vue, pour l'application elle-même, quel que soit le personnage choisi.
 import { writeFileSync } from "node:fs";
+import { crc32, deflateSync } from "node:zlib";
 import { Calque, L } from "../pages/js/dessin.js";
 
 const TRAIT = "#2b1b33", LAITON = ["#ffd45e", "#f0ae2e", "#b06f1a"], CUIR = ["#b8694a", "#8f4632", "#5f2b25"], VERRE = ["#e9fbff", "#7fd6ff", "#3b9be6"];
@@ -53,3 +54,22 @@ images.forEach((donnees, i) => {
   position += donnees.length;
 });
 writeFileSync(new URL("icons/icon.ico", import.meta.url), Buffer.concat([debut, ...images]));
+
+// La même en PNG, pour l'écran d'accueil d'un téléphone
+function png(taille) {
+  const bgra = image(taille).subarray(40), lignes = Buffer.alloc(taille * (4 * taille + 1));
+  for (let y = 0; y < taille; y++) for (let x = 0; x < taille; x++) {
+    const o = ((taille - 1 - y) * taille + x) * 4, [b, v, r, a] = bgra.subarray(o, o + 4);
+    lignes.set([r, v, b, a], y * (4 * taille + 1) + 1 + 4 * x);
+  }
+  const bloc = (nom, donnees) => {
+    const corps = Buffer.concat([Buffer.from(nom), donnees]), avant = Buffer.alloc(4), apres = Buffer.alloc(4);
+    avant.writeUInt32BE(donnees.length);
+    apres.writeUInt32BE(crc32(corps));
+    return Buffer.concat([avant, corps, apres]);
+  };
+  const entete = Buffer.from([0, 0, 0, 0, 0, 0, 0, 0, 8, 6, 0, 0, 0]);       // 8 bits, en couleurs et transparent
+  entete.writeUInt32BE(taille, 0); entete.writeUInt32BE(taille, 4);
+  return Buffer.concat([Buffer.from("\x89PNG\r\n\x1a\n", "latin1"), bloc("IHDR", entete), bloc("IDAT", deflateSync(lignes)), bloc("IEND", Buffer.alloc(0))]);
+}
+writeFileSync(new URL("../pages/icone.png", import.meta.url), png(192));

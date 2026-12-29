@@ -1,0 +1,16 @@
+/* La fenêtre « Téléphone… », en plus de style.css et de reglages.css. */
+.blocs { display: grid; gap: 16px; }
+form { display: flex; gap: 8px; }
+form input[type="text"] { flex: 1; }
+#messages { display: grid; gap: 6px; max-height: 260px; margin: 0 0 10px; padding: 0; overflow-y: auto; list-style: none; }
+#messages li { justify-self: start; max-width: 85%; padding: 6px 12px; border-radius: 12px 12px 12px 4px; background: var(--piste); overflow-wrap: anywhere; }
+#messages li.du-pc { justify-self: end; border-radius: 12px 12px 4px 12px; background: var(--scene); }
+#messages small { display: block; color: var(--encre-2); font-size: 12px; }
+#erreur:empty, #change:empty { display: none; }
+/* Toujours sur fond blanc : un QR code inversé ne se lit pas partout */
+#qr { display: block; width: 220px; margin: 14px auto; border-radius: 8px; background: #fff; }
+details { margin-bottom: 10px; }
+details p { margin: 6px 0 0; }
+.etapes { margin: 0 0 10px; padding-left: 20px; }
+code { font-size: 13px; overflow-wrap: anywhere; user-select: all; }
+#changer { margin: 10px 0; }

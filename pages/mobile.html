@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f8ebf1" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#33222f" media="(prefers-color-scheme: dark)">
+<title>Vigie</title>
+<link rel="icon" type="image/png" sizes="192x192" href="icone.png">
+<link rel="apple-touch-icon" href="icone.png">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="mobile.css">
+</head>
+<body>
+<main>
+  <section class="scene" aria-label="Le personnage">
+    <div class="bulle"><p id="phrase">Je cherche le PC…</p></div>
+    <canvas id="personnage" role="img" aria-label="Vigie"></canvas>
+    <h1 class="etat" id="etat"><span class="pastille" aria-hidden="true"></span><span class="nom"></span></h1>
+    <ul class="alertes" id="alertes"></ul>
+  </section>
+
+  <div id="onglets" role="tablist" hidden>
+    <button type="button" role="tab" id="onglet-discussion" aria-controls="discussion">Discussion</button>
+    <button type="button" role="tab" id="onglet-stats" aria-controls="stats">Stats</button>
+  </div>
+
+  <section class="carte" id="discussion" role="tabpanel" aria-labelledby="onglet-discussion" hidden>
+    <ol id="messages" aria-live="polite"></ol>
+    <form id="envoi">
+      <label class="cache" for="texte">Message</label>
+      <textarea id="texte" rows="2" maxlength="140" placeholder="Votre message" enterkeyhint="send"></textarea>
+      <div class="ligne-envoi">
+        <label class="cache" for="action">En faisant quoi</label>
+        <select id="action"></select>
+        <button type="submit" class="principal">Envoyer</button>
+      </div>
+      <p id="erreur" role="alert"></p>
+      <label class="signature" for="nom">De la part de
+        <input type="text" id="nom" maxlength="16" placeholder="votre nom" autocomplete="given-name"></label>
+    </form>
+  </section>
+
+  <section id="stats" role="tabpanel" aria-labelledby="onglet-stats" hidden><div class="cartes" id="cartes"></div></section>
+</main>
+<script type="module" src="js/mobile.js"></script>
+</body>
+</html>

@@ -1,7 +1,7 @@
 //! Ce qu'on fait dire ou jouer au personnage : `Vigie.exe --action danser "…"`, un minuteur, le bilan d'une partie… Une
 //! annonce à la fois.
 use crate::commun::ouvrir;
-use crate::{ecran, fenetres, minuteur};
+use crate::{ecran, fenetres, minuteur, telephone};
 use std::collections::VecDeque;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -14,6 +14,7 @@ const AU_CALME_MAX: usize = 3; // sinon, tout sortirait à la suite après une l
 const PAUSE: Duration = Duration::from_millis(250);
 const DUREE_ECLAT: Duration = Duration::from_secs(6);
 const DUREE_ACTION: f64 = 7.0; // secondes : le plus long d'une action, où elle ne part pas en promenade
+const DUREE_MESSAGE: f64 = 30.0; // secondes : le temps de le voir, et de répondre
 const ATTENTE_MAX: Duration = Duration::from_secs(15); // qu'elle finisse de grimper ou de sauter
 
 const BETISE: &str = "betise";
@@ -57,8 +58,10 @@ struct Annonce {
     /// vigie qui annonce, avec un signe de la main.
     action: Option<&'static str>,
     quand: Quand,
-    /// Un minuteur est arrivé au bout : la page fait « dring ».
+    /// Un minuteur est arrivé au bout, ou le téléphone a envoyé un message : la page fait « dring ».
     sonne: bool,
+    /// Le numéro d'un message du téléphone, voir telephone.rs : la bulle propose d'y répondre.
+    message: Option<u64>,
 }
 
 impl Annonce {
@@ -74,9 +77,11 @@ static ECLAT: Mutex<Option<Instant>> = Mutex::new(None);
 static EN_SCENE: AtomicBool = AtomicBool::new(false);
 static PRETE: AtomicBool = AtomicBool::new(true);
 static BETISE_DEMANDEE: AtomicBool = AtomicBool::new(false);
+/// On a répondu au message : sa bulle peut partir.
+static REPONDU: AtomicBool = AtomicBool::new(false);
 
 /// Peut venir de n'importe quel programme : sur une ligne, et pas trop long.
-fn nettoyer(texte: &str) -> String {
+pub fn nettoyer(texte: &str) -> String {
     let propre = texte.split(|c: char| c.is_whitespace() || c.is_control()).filter(|m| !m.is_empty());
     let propre = propre.collect::<Vec<_>>().join(" ");
     match propre.char_indices().nth(LONGUEUR_MAX) {
@@ -91,12 +96,28 @@ fn duree(texte: &str) -> f64 {
 }
 
 pub fn annoncer(texte: &str, quand: Quand) {
-    ranger(&mut ouvrir(&FILE), Annonce { texte: nettoyer(texte), action: None, quand, sonne: false });
+    let annonce = Annonce { texte: nettoyer(texte), action: None, quand, sonne: false, message: None };
+    ranger(&mut ouvrir(&FILE), annonce);
 }
 
 pub fn sonner(texte: &str) {
-    let annonce = Annonce { texte: nettoyer(texte), action: None, quand: Quand::Aussitot, sonne: true };
+    let annonce = Annonce { texte: nettoyer(texte), action: None, quand: Quand::Aussitot, sonne: true, message: None };
     ranger(&mut ouvrir(&FILE), annonce);
+}
+
+/// Le mouvement d'une action demandée par le téléphone. Pas les bêtises : elles touchent aux fenêtres ouvertes.
+pub fn a_distance(demande: &str) -> Option<&'static str> {
+    reconnaitre(demande).filter(|(nom, _)| *nom != BETISE).map(|(_, mouvement)| mouvement)
+}
+
+/// Un message du téléphone. `false` : elle a déjà trop de choses à dire.
+pub fn transmettre(id: u64, texte: &str, mouvement: &'static str) -> bool {
+    let (texte, action, quand) = (nettoyer(texte), Some(mouvement), Quand::Aussitot);
+    ranger(&mut ouvrir(&FILE), Annonce { texte, action, quand, sonne: true, message: Some(id) })
+}
+
+pub fn est_repondu() {
+    REPONDU.store(true, Relaxed);
 }
 
 pub fn en_scene() -> bool {
@@ -124,14 +145,17 @@ fn attendre_qu_elle_soit_prete() {
     }
 }
 
-fn ranger(file: &mut VecDeque<Annonce>, annonce: Annonce) {
+/// `false` : la file est pleine, ou il n'y a rien à dire.
+fn ranger(file: &mut VecDeque<Annonce>, annonce: Annonce) -> bool {
     let au_calme = |a: &Annonce| a.quand == Quand::AuCalme;
     if au_calme(&annonce) && file.iter().filter(|a| au_calme(a)).count() >= AU_CALME_MAX {
         file.iter().position(au_calme).and_then(|vieille| file.remove(vieille));
     }
-    if (!annonce.texte.is_empty() || annonce.bouge()) && file.len() < FILE_MAX {
+    let retenue = (!annonce.texte.is_empty() || annonce.bouge()) && file.len() < FILE_MAX;
+    if retenue {
         file.push_back(annonce);
     }
+    retenue
 }
 
 /// La première annonce qui peut passer maintenant ; les autres gardent leur place.
@@ -158,7 +182,7 @@ pub fn demarrer(app: &AppHandle) {
                 continue;
             };
             let bouge = annonce.bouge();
-            let Annonce { texte, action, quand, sonne } = annonce;
+            let Annonce { texte, action, quand, sonne, message } = annonce;
             let mut duree = duree(&texte);
             if !visible {
                 let _ = f.show();
@@ -167,11 +191,26 @@ pub fn demarrer(app: &AppHandle) {
                 duree = duree.max(DUREE_ACTION);
                 attendre_qu_elle_soit_prete();
             }
+            if message.is_some() {
+                duree = DUREE_MESSAGE;
+                EN_SCENE.store(true, Relaxed); // en promenade, on ne pourrait pas cliquer sur ses réponses
+                REPONDU.store(false, Relaxed);
+            }
             if quand == Quand::Aussitot && !texte.is_empty() {
                 *ouvrir(&ECLAT) = Some(Instant::now() + DUREE_ECLAT);
             }
-            let _ = f.emit_to(fenetres::PERSONNAGE, "annonce", (texte, duree, action, sonne));
-            std::thread::sleep(Duration::from_secs_f64(duree + 0.5));
+            let _ = f.emit_to(fenetres::PERSONNAGE, "annonce", (texte, duree, action, sonne, message.is_some()));
+            if let Some(id) = message {
+                telephone::est_dit(id);
+            }
+            let fin = Instant::now() + Duration::from_secs_f64(duree + 0.5);
+            while Instant::now() < fin {
+                if message.is_some() && REPONDU.load(Relaxed) {
+                    let _ = f.emit_to(fenetres::PERSONNAGE, "repondu", ());
+                    break;
+                }
+                std::thread::sleep(PAUSE);
+            }
             EN_SCENE.store(false, Relaxed);
             if !visible {
                 let _ = f.hide();
@@ -228,7 +267,8 @@ pub fn executer(arguments: &[String]) {
             if connue.is_some_and(|(nom, _)| nom == BETISE) {
                 BETISE_DEMANDEE.store(true, Relaxed);
             }
-            ranger(&mut ouvrir(&FILE), Annonce { texte: nettoyer(&texte), action, quand, sonne: false });
+            let annonce = Annonce { texte: nettoyer(&texte), action, quand, sonne: false, message: None };
+            ranger(&mut ouvrir(&FILE), annonce);
             if action.is_none() {
                 annoncer(&inconnue(&demande), quand);
             }
@@ -291,7 +331,10 @@ mod tests {
 
     #[test]
     fn ce_qui_peut_attendre_ne_bloque_pas_le_reste() {
-        let annonce = |texte: &str, quand| Annonce { texte: texte.to_string(), action: None, quand, sonne: false };
+        let annonce = |texte: &str, quand| {
+            let texte = texte.to_string();
+            Annonce { texte, action: None, quand, sonne: false, message: None }
+        };
         let mut file = VecDeque::from([annonce("bilan", Quand::AuCalme), annonce("pâtes", Quand::Aussitot)]);
         assert_eq!(suivante(&mut file, || false).unwrap().texte, "pâtes");
         assert_eq!(suivante(&mut file, || false), None);
@@ -301,7 +344,13 @@ mod tests {
             ranger(&mut file, annonce(&format!("pause {n}"), Quand::AuCalme));
         }
         assert_eq!(file.iter().map(|a| a.texte.as_str()).collect::<Vec<_>>(), ["pause 2", "pause 3", "pause 4"]);
-        (0..50).for_each(|_| ranger(&mut file, annonce("encore", Quand::Aussitot)));
+        assert!(
+            ranger(&mut file, annonce("encore", Quand::Aussitot)) && !ranger(&mut file, annonce("", Quand::Aussitot))
+        );
+        for _ in 0..50 {
+            ranger(&mut file, annonce("encore", Quand::Aussitot));
+        }
         assert_eq!(file.len(), FILE_MAX);
+        assert!(!ranger(&mut file, annonce("de trop", Quand::Aussitot)));
     }
 }

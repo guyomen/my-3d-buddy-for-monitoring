@@ -15,6 +15,7 @@ const COLERES = ["On arrête !", "Qu'est-ce que j'ai fait de mal pour mériter c
 const DUREE_COLERE = 5000, REMISE = 450;                         // REMISE : le temps de se remettre de sa chute
 const GRAVITE = { attention: 1, alerte: 2 }, REPIT = 5 * 60000;  // REPIT : le même problème, qui va et vient, ne sonne pas à chaque fois
 const DUREE_CALIN = 3500, DUREE_REVEIL = 30000, REPOS_POSEE = 800, DUREE_EXCUSE = 4000, DUREE_ERREUR = 20000;       // millisecondes
+const DUREE_ACTION = 7;                                          // secondes, pour un message du téléphone
 
 const personnage = creerPersonnage(document.getElementById("personnage"), humeurDe(await invoke("etat")));
 const bulle = creerBulle(), silhouette = suivreSilhouette(personnage);
@@ -116,12 +117,14 @@ listen("fachee", () => setTimeout(() => {
   afficherBulle();
 }, REMISE));
 listen("annonce", (e) => {
-  const [texte, duree, action, sonne] = e.payload, retard = sonne ? signaler("minuteur", etat?.sons) : 0;
-  if (texte) { bulle.dire("annonce", texte, duree * 1000); babiller(texte, retard); }
-  if (action) personnage.agir(action, duree);
+  const [texte, duree, action, sonne, reponses] = e.payload, retard = sonne ? signaler("minuteur", etat?.sons) : 0;
+  if (texte) { bulle.dire("annonce", texte, duree * 1000, reponses); babiller(texte, retard); }
+  if (action) personnage.agir(action, reponses ? DUREE_ACTION : duree);        // la bulle d'un message reste plus longtemps
   else if (action === null) personnage.saluer();              // vide : « --action dire », rien de spécial
   afficherBulle();
 });
+listen("repondu", () => { bulle.taire("annonce"); afficherBulle(); });
+for (const bouton of document.querySelectorAll("#reponses button")) bouton.addEventListener("click", () => invoke("repondre", { texte: bouton.textContent }));
 listen("plafond", (e) => { bulle.plafond = e.payload; afficherBulle(); });
 listen("survol", (e) => { bulle.survol = e.payload; afficherBulle(); });
 addEventListener("contextmenu", (e) => { e.preventDefault(); invoke("menu"); });

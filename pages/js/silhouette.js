@@ -28,7 +28,9 @@ export function suivreSilhouette(personnage) {
     const { data } = loupe.getImageData(0, 0, COLONNES, LIGNES);
     for (let i = 0; i < plein.length; i++) if (data[4 * i + 3] > 40) plein[i] = 1;
     const vus = plein.map((p, i) => p | avant[i]);
-    const message = { x, y, cellule, lignes: Array.from({ length: LIGNES }, (_, j) => vus.subarray(j * COLONNES, (j + 1) * COLONNES).join("")) };
+    const zone = document.querySelector("#reponses:not([hidden])")?.getBoundingClientRect();        // les réponses de la bulle se cliquent aussi
+    const boutons = zone ? [zone.x, zone.y, zone.width, zone.height] : null;
+    const message = { x, y, cellule, boutons, lignes: Array.from({ length: LIGNES }, (_, j) => vus.subarray(j * COLONNES, (j + 1) * COLONNES).join("")) };
     const texte = JSON.stringify(message);
     if (texte !== envoyee) { envoyee = texte; invoke("silhouette", { masque: message }); }
   }

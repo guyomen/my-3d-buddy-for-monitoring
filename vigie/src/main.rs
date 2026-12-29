@@ -21,7 +21,9 @@ mod moniteur;
 mod phrases;
 mod promenade;
 mod reglages;
+mod serveur;
 mod suivi;
+mod telephone;
 
 use tauri::Manager;
 
@@ -63,7 +65,11 @@ fn main() {
             reglages::lire_reglages,
             reglages::enregistrer_reglages,
             reglages::ouvrir_config,
-            reglages::tester_led
+            reglages::tester_led,
+            telephone::lire_telephone,
+            telephone::activer_telephone,
+            telephone::changer_code,
+            telephone::repondre
         ])
         .on_menu_event(|app, e| menu::clic(app, e.id().as_ref()))
         .setup(move |app| {
@@ -80,7 +86,8 @@ fn main() {
             led::demarrer(moniteur.vue.clone());
             let vue = moniteur.vue.clone();
             moniteur.demarrer();
-            fenetres::installer(app, dossier, erreur)?;
+            fenetres::installer(app, dossier.clone(), erreur)?;
+            telephone::demarrer(app.handle(), &dossier);
             annonces::demarrer(app.handle());
             annonces::executer(&arguments);
             bilan::demarrer(vue.clone());

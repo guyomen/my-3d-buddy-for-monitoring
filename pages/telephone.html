@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>La vigie sur le téléphone</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="reglages.css">
+<link rel="stylesheet" href="telephone.css">
+</head>
+<body>
+<main>
+  <h1>La vigie sur le téléphone</h1>
+  <div class="blocs">
+    <section class="carte" id="discussion" hidden>
+      <h2>Messages</h2>
+      <ol id="messages" aria-live="polite"></ol>
+      <form id="reponse">
+        <label class="cache" for="texte">Réponse</label>
+        <input type="text" id="texte" maxlength="140" placeholder="Votre réponse">
+        <button type="submit" class="principal">Répondre</button>
+      </form>
+    </section>
+    <section class="carte">
+      <h2>Relier un téléphone</h2>
+      <p class="aide">Pour voir l'état du PC et faire parler la vigie, depuis un téléphone sur le même wifi. Les programmes ouverts
+        n'y sont pas montrés.</p>
+      <label class="coche"><input type="checkbox" id="actif"> Ouvrir la vigie aux téléphones de la maison</label>
+      <p id="erreur" role="alert"></p>
+      <div id="lien" hidden>
+        <img id="qr" alt="QR code à scanner avec le téléphone">
+        <ol class="etapes">
+          <li>Si Windows demande une autorisation, acceptez-la.</li>
+          <li>Scannez ce code avec l'appareil photo du téléphone.</li>
+          <li>Dans le menu du navigateur : <em>Ajouter à l'écran d'accueil</em>.</li>
+        </ol>
+        <details><summary>La page ne s'ouvre pas sur le téléphone ?</summary>
+          <p class="aide">Dans les paramètres de Windows, <em>Réseau et Internet</em>, ouvrez votre connexion et choisissez
+            <em>Réseau privé</em>, si c'est bien celui de la maison. Puis, dans <em>Autoriser une application via le pare-feu</em>,
+            cochez <em>Privé</em> pour la vigie.</p></details>
+        <p class="aide">Ce code est une clé : ne le montrez qu'à ceux qui peuvent lui parler.</p>
+        <details><summary>Le lien, pour l'envoyer</summary><p><code id="adresse"></code></p></details>
+        <button type="button" id="changer">Changer le code</button>
+        <p class="aide" id="change" role="status"></p>
+      </div>
+    </section>
+  </div>
+</main>
+<script type="module" src="js/telephone.js"></script>
+</body>
+</html>
