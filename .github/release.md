@@ -2,17 +2,9 @@ Un petit personnage flotte sur votre bureau et surveille le PC : températures, 
 
 ### Nouveau
 
-- **Du son** : elle fait « dring » quand un minuteur sonne, joue quelques notes quand le PC a un problème, et babille ce qu'elle a à dire avec une petite voix de jeu vidéo. Pendant un jeu en plein écran, seuls les minuteurs et les alertes sonnent. Les sons et la voix se coupent séparément : clic droit, *Réglages…*, *Sons*.
-- **Le mode Tête**, pour les modèles 3D : accoudé à la barre des tâches, une main qui pend, il ne montre que sa tête et ses épaules. À la souris, il glisse le long de la barre.
-- **Plus de tailles** : de 50 à 300 %, et chaque personnage garde la sienne.
-- **Lancée contre un bord**, elle se fâche en retombant.
-- **Corrigé** : son menu et ses réglages ne passent plus derrière elle, et la lancer n'est plus pris pour une caresse.
-
-Et depuis la 1.2.0 :
-
-- **Une seule commande pour la faire parler et jouer** : `vigie.exe --action danser "Bravo !"`, ou `--action dire "Bravo !"` pour le texte seul. Elle remplace `--dire`, qui n'existe plus : [la liste des actions](https://github.com/guyomen/my-3d-buddy-for-monitoring#depuis-un-autre-programme).
-- **Dans un terminal**, `vigie.exe --help` donne tout ce qu'on peut lui demander, et `vigie.exe --version` la version installée.
-- **Corrigé** en 1.2.1 : après un geste trop vif, on ne pouvait plus la déplacer sans la relancer.
+- **Mieux assis** : un modèle 3D assis sur une fenêtre ou sur la barre des tâches a le dos, la jupe et les cheveux derrière, et les jambes devant. Ses cuisses sont posées juste sur le bord, et ses mains sur le bord ou sur ses cuisses, selon la longueur de ses bras.
+- **Une bêtise sur commande** : `vigie.exe --action betise`, pour les modes *Aventure* et *Chipie*. Elle grimpe sur une fenêtre, puis la pousse ou la réduit. Elle ne ferme jamais rien.
+- **Corrigé** : en mode Tête, elle retrouve sa place au redémarrage ; la page des mesures déjà ouverte suit la durée choisie dans les réglages ; et le message d'erreur sur `config.toml` disparaît dès que des réglages sont enregistrés.
 
 ### Installer
 
