@@ -5,7 +5,8 @@
 // pose convient à tous. Repère : voir squelette.js. Pour un VRM 0.x, les rotations sont converties en les écrivant sur les os.
 import * as THREE from "three";
 import { VRMSpringBoneJoint } from "@pixiv/three-vrm";
-import { ACTIONS, HUMEURS, POSES, pas } from "./mouvements.js";
+import { ACTIONS, DE_MIKU, HUMEURS, POSES, pas } from "./mouvements.js";
+import { Objets } from "./objets.js";
 import { MAINS, Ressort, TAU, flot, hasard, mesurer, poserDoigts, resoudreBras, v3 } from "./squelette.js";
 import { RESSORTS_AJOUTES, Visage } from "./visage.js";
 
@@ -33,11 +34,13 @@ function ajouter(s, r, k, miroir) {
 }
 
 export class Corps {
-  constructor(vrm) {
+  constructor(vrm, nom = "") {
     this.vrm = vrm;
+    this.miku = /miku|ミク/i.test([nom, vrm.meta?.name, vrm.meta?.title].join(" "));
     this.v0 = vrm.meta?.metaVersion === "0";
     this.mesures = mesurer(vrm);
     this.visage = new Visage(vrm);
+    this.objets = new Objets(vrm, this.mesures);
     this.os = {};
     for (const nom of Object.keys(vrm.humanoid.humanBones)) this.os[nom] = vrm.humanoid.getNormalizedBoneNode(nom);
     this.hanchesRepos = this.os.hips.position.clone();
@@ -101,9 +104,10 @@ export class Corps {
   /** Accoudée, elle ne garde d'un autre mouvement que le visage et la tête. */
   adapter(def) {
     if (!this.accoudee || def.accoudee) return def;
-    const base = ACTIONS.accoudee;
+    // Certains ont leur version accoudée : avec le micro, par exemple
+    const base = def.accoude ? ACTIONS.songeuse : ACTIONS.accoudee;
     return {
-      ...base, duree: def.duree, f: Math.min(def.f, 1.6), visage: def.visage, yeux: def.yeux, regard: def.regard,
+      ...base, chant: def.chant, ...def.accoude, duree: def.duree, f: Math.min(def.f, 1.6), visage: def.visage, yeux: def.yeux, regard: def.regard,
       corps(t, s, m) { const r = immobile(); def.corps?.(t, r, m); base.corps(t, s, m); s.tete.addScaledVector(r.tete, 0.6); },
     };
   }
@@ -128,11 +132,16 @@ export class Corps {
     if (this.portee || (this.geste && !bascule) || (!change && c.t < c.duree)) return;
     this.surSiege = assise;
     this.accoudee = accoudee;
-    const { fond, extra = [], entree = {} } = { ...HUMEURS[humeur], ...(assise && HUMEURS[humeur].assise), ...(accoudee && { entree: {}, ...HUMEURS[humeur].tete }) };
+    const { fond, extra, entree = {} } = this.avecPoireau(humeur, { ...HUMEURS[humeur], ...(assise && HUMEURS[humeur].assise), ...(accoudee && { entree: {}, ...HUMEURS[humeur].tete }) });
     const liste = reduit ? fond.slice(0, 1) : !change && fond.includes(c.nom) && Math.random() < 0.6 && extra.length ? extra : fond;
     const autres = liste.filter((nom) => nom !== c?.nom);
     this.jouer((change && !reduit && entree[this.humeur]) || auHasard(autres.length ? autres : liste));
     this.humeur = humeur;
+  }
+
+  avecPoireau(humeur, { fond, extra = [], ...reste }) {
+    const plus = this.miku ? DE_MIKU[humeur] : null;
+    return { ...reste, fond: [...fond, ...plus?.fond ?? []], extra: [...extra, ...plus?.extra ?? []] };
   }
 
   /** Pendant qu'on la déplace à la souris. */
@@ -239,13 +248,14 @@ export class Corps {
 
     this.poserCorps(s);
     this.poserBras(calme);
+    this.tenir(dt);
     for (const nom in this.quats) {
       const os = this.os[nom], q = this.quats[nom];
       if (os && this.v0) os.quaternion.set(-q.x, q.y, -q.z, q.w); else os?.quaternion.copy(q);
     }
     // Rire les yeux fermés, oui, mais pas trop longtemps
     const visage = def.visage === "joie" && this.action.t % 5 > 2.2 ? "content" : def.visage;
-    this.visage.avancer(dt, visage, Math.max(this.clignement(), this.fermeture.pas(def.yeux ?? 0, dt)), this.parole = this.bouche?.() ?? null);
+    this.visage.avancer(dt, visage, Math.max(this.clignement(), this.fermeture.pas(def.yeux ?? 0, dt)), (this.parole = this.bouche?.() ?? null) ?? def.chant?.(this.action.phase) ?? null);
 
     const { humanoid, lookAt, nodeConstraintManager, springBoneManager, materials } = this.vrm;
     humanoid.update();
@@ -254,6 +264,13 @@ export class Corps {
     // Les ressorts avancent par pas fixes : même allure quel que soit le nombre d'images par seconde
     for (this.reste = Math.min(this.reste + dt, 0.1); this.reste >= PAS - 1e-4; this.reste -= PAS) springBoneManager?.update(PAS);
     for (const matiere of materials ?? []) matiere.update?.(dt);
+  }
+
+  /** L'objet apparaît quand la main arrive en place, et disparaît quand elle repart. */
+  tenir(dt) {
+    const c = this.action, mains = {};
+    for (const [cote, cle, i] of COTES) mains[cote] = c[cle] && c.t < c.duree && c.kb > 0.6 && c.t > 0.25 ? POSES[c[cle]](this.mesures, c.phase, i) : null;
+    this.objets.avancer(dt, mains);
   }
 
   clignement() {

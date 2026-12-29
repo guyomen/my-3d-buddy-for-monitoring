@@ -1,6 +1,7 @@
 // Tout ce qu'un modèle 3D sait jouer, et ce que chaque humeur en fait. Ajouter un mouvement : une entrée dans ACTIONS, et son nom
 // dans HUMEURS. Les mouvements « conduits » (marche, saut…) sont demandés par la promenade : vigie/src/promenade.rs.
 import { MathUtils } from "three";
+import { OBJETS } from "./objets.js";
 import { APPUI, TAU, flot, v3 } from "./squelette.js";
 
 const { smoothstep, degToRad: rad } = MathUtils;
@@ -17,6 +18,25 @@ const depuisLeCoude = (m, vers, x, y, z) => ({ main: accoudoir(m, vers).addScale
 
 /** Assise, la hauteur du dessus de la cuisse, à cette distance du bassin : la jupe et le tablier s'y couchent, à moitié tassés, la main se pose dessus. */
 const surLaCuisse = (m, loin) => m.cuisse.y + m.epaisseur + MathUtils.clamp((m.avancee(m.cuisse.y - loin) - m.cuisse.z - m.epaisseur) / 2, 0, 0.2 * m.B) + 0.02 * m.B;
+
+/** Tient un objet : son creux, sa main et son poignet sont en « creux » ; axe : du petit doigt vers le pouce, le long du manche. */
+function tenir(m, objet, creux, axe, doigts, reste) {
+  const z = axe.normalize(), x = doigts.addScaledVector(z, -doigts.dot(z)).normalize(), paume = x.clone().cross(z);
+  const main = creux.addScaledVector(x, -m.creux).addScaledVector(paume, -m.epaisseurMain - OBJETS[objet].rayon * m.objet);
+  return { main, doigts: x, pouce: z, objet, forme: "prise", ...reste };
+}
+/** Accoudée, le coude tourne autour de la ligne épaule-poignet, jusqu'à se poser à la hauteur de la barre. */
+function coudePose(m, main) {
+  const n = main.clone().sub(m.E), d = Math.max(n.length(), 0.1 * m.B);
+  n.normalize();
+  const avance = (m.L1 ** 2 + d * d - m.L2 ** 2) / (2 * d), rayon = Math.sqrt(Math.max(1e-6, m.L1 ** 2 - avance ** 2));
+  const bas = v3(0, -1, 0).addScaledVector(n, n.y).normalize(), cote = n.clone().cross(bas).normalize();
+  if (cote.z < 0) cote.negate();
+  const c = MathUtils.clamp((accoudoir(m, PENCHEE).y - m.E.y - n.y * avance) / (rayon * bas.y), -1, 1);
+  return bas.multiplyScalar(c).addScaledVector(cote, Math.sqrt(1 - c * c));
+}
+const LA = ["a", null, "a", "o", null, "e", "a", null];        // ce qu'elle chante, un quart de seconde à la fois
+const chanter = (t) => ({ voyelle: LA[Math.floor(t * 4) % LA.length] });
 
 // Pose d'un bras, écrite pour le gauche et reflétée pour le droit. m : mesures (voir squelette.js) ; t : temps ; i : 0 à gauche, 1 à
 // droite. main : où va le poignet ; coude, doigts et paume : des directions ; forme : voir MAINS.
@@ -76,16 +96,43 @@ export const POSES = {
   pendPenchee: (m, t, i) => POSES.pend(m, t, i, PENCHEE),
   traversPenchee: (m, t, i) => POSES.travers(m, t, i, PENCHEE),
   accoudeeMenton(m) {
-    // Le menton sur le poing : plus loin sur la joue, le coude partirait en travers de la poitrine. Il tourne autour de la ligne
-    // épaule-poignet, jusqu'à se poser à la hauteur de la barre
+    // Le menton sur le poing : plus loin sur la joue, le coude partirait en travers de la poitrine
     const barre = accoudoir(m, PENCHEE).y, y = Math.min(m.menton - 0.5 * m.paume, barre + 0.96 * m.L2);
-    const main = v3(0.4 * m.E.x, y, lerp(m.tete.z, m.faceZ, 0.85)), n = main.clone().sub(m.E), d = Math.max(n.length(), 0.1 * m.B);
-    n.normalize();
-    const avance = (m.L1 ** 2 + d * d - m.L2 ** 2) / (2 * d), rayon = Math.sqrt(Math.max(1e-6, m.L1 ** 2 - avance ** 2));
-    const bas = v3(0, -1, 0).addScaledVector(n, n.y).normalize(), cote = n.clone().cross(bas).normalize();
-    if (cote.z < 0) cote.negate();
-    const c = MathUtils.clamp((barre - m.E.y - n.y * avance) / (rayon * bas.y), -1, 1);
-    return { main, coude: bas.multiplyScalar(c).addScaledVector(cote, Math.sqrt(1 - c * c)), doigts: v3(-0.12, 1, -0.2), paume: v3(-1, 0, -1), forme: "poing" };
+    const main = v3(0.4 * m.E.x, y, lerp(m.tete.z, m.faceZ, 0.85));
+    return { main, coude: coudePose(m, main), doigts: v3(-0.12, 1, -0.2), paume: v3(-1, 0, -1), forme: "poing" };
+  },
+  // --- un objet à la main : voir objets.js
+  micro(m, t) {
+    return tenir(m, "micro", v3(0.12 * m.B, m.menton - 0.62 * m.paume + 0.01 * m.B * Math.sin(t * TAU), m.faceZ + 0.42 * m.paume), v3(-0.2, 0.85, -0.42), v3(-0.75, 0.2, 0.3), { coude: v3(0.8, -1, 0.1) });
+  },
+  microAccoude(m) {
+    const p = tenir(m, "micro", v3(0.12 * m.B, m.menton - 0.62 * m.paume, m.faceZ + 0.42 * m.paume), v3(-0.2, 0.85, -0.42), v3(-0.75, 0.2, 0.3));
+    p.main.y = Math.min(p.main.y, accoudoir(m, PENCHEE).y + 0.96 * m.L2);
+    return { ...p, coude: coudePose(m, p.main) };
+  },
+  telephone(m, t) {
+    const y = Math.min(m.E.y - 0.18 * m.B, m.menton - 1.1 * m.objet);         // sous le menton : on voit son visage
+    return tenir(m, "telephone", v3(0.14 * m.B, y + 0.008 * m.B * Math.sin(t * 2), Math.max(m.avancee(y), m.E.z) + 0.42 * m.B), v3(0.05, 0.9, 0.4), v3(-1, 0.25, 0.1), { coude: v3(0.6, -1, -0.2), forme: "tenue" });
+  },
+  telephoneAccoude(m) {
+    const p = POSES.telephone(m, 0);
+    p.main.y = Math.min(p.main.y, accoudoir(m, PENCHEE).y + 0.96 * m.L2);
+    return { ...p, coude: coudePose(m, p.main) };
+  },
+  longuevue(m, t) {
+    const o = 0.02 * Math.sin(t * 1.3), axe = v3(0.04, 0.04 + o, -1).normalize();
+    return tenir(m, "longuevue", v3(m.oeil.x, m.oeil.y, m.faceZ).addScaledVector(axe, -0.8 * m.objet), axe, v3(-0.45, 1, 0), { coude: v3(1, -0.55, 0) });
+  },
+  // Il tournoie autour des doigts, pointés vers vous, à côté du visage
+  poireau(m, t) {
+    const o = Math.sin(t * TAU), x = Math.max(m.E.x + 0.45 * m.B, m.joue + 0.6 * m.objet);
+    return tenir(m, "poireau", v3(x, m.E.y + (-0.08 + 0.05 * o) * m.B, m.E.z + 0.5 * m.B), v3(0, 1, 0), v3(0, 0.1, 1), { coude: v3(0.7, -1, -0.2), tourne: t * TAU });
+  },
+  // Accoudée, elle le balance : en tournant, il lui passerait devant le nez
+  poireauAccoude(m, t) {
+    const { main, coude } = depuisLeCoude(m, PENCHEE, 0.45, 0.88, 0.1), x = v3(-0.2, 0.25, 1).normalize(), z = v3(0.25, 1, 0);
+    z.addScaledVector(x, -z.dot(x)).normalize();
+    return { main, coude, doigts: x, pouce: z, objet: "poireau", forme: "prise", tourne: 0.5 * Math.sin(t * TAU) };
   },
   coucou(m, t) {
     const o = Math.sin(t * TAU * 1.75), x = Math.max(m.E.x + 0.5 * m.B, m.joue + 0.2 * m.B);
@@ -242,6 +289,14 @@ export const ACTIONS = {
     duree: [5, 8], f: 1.8, d: "disco", g: "disco", plier: true, visage: "joie",
     corps(t, s) { const o = Math.sin(t * Math.PI); s.appui = 2.2 * o; s.buste.z = -0.08 * o; s.tete.z = 0.08 * o; s.lacet = 0.3 * o; s.pli = 0.02 * Math.abs(Math.cos(t * Math.PI)); s.epaules[0] = Math.max(0, o) * 0.15; s.epaules[1] = Math.max(0, -o) * 0.15; },
   },
+  chante: {
+    duree: [7, 11], f: 1.6, d: "micro", g: "balance", plier: true, visage: "content", chant: chanter, accoude: { d: "microAccoude", g: "traversPenchee" },
+    corps(t, s) { const o = Math.sin(t * Math.PI); s.appui = 1.7 * o; s.tete.z = 0.1 * Math.sin(t * Math.PI + 0.4); s.tete.x = -0.03; s.lacet = 0.18 * o; s.pli = 0.012 * (1 - Math.cos(t * TAU)) / 2; },
+  },
+  poireau: {
+    duree: [6, 10], f: 1.9, d: "poireau", g: "hanche", plier: true, visage: "joie", chant: chanter, accoude: { d: "poireauAccoude", g: "traversPenchee" },
+    corps(t, s) { const o = Math.sin(t * TAU); s.appui = 1.6 * Math.sin(t * Math.PI); s.tete.z = 0.09 * o; s.pli = 0.02 * (1 - Math.cos(t * TAU * 2)) / 2; s.lacet = 0.12 * Math.sin(t * Math.PI); },
+  },
   applaudit: { duree: [2.5, 4], f: 2, d: "applaudir", g: "applaudir", visage: "joie", corps(t, s) { s.appui = 1.4 * Math.sin(t * Math.PI); s.tete.z = 0.08 * Math.sin(t * Math.PI); s.pli = 0.012 * Math.abs(Math.sin(t * TAU)); } },
   // --- sur demande : « --action », dans vigie/src/annonces.rs, qui se sert aussi des autres
   reprimande: {
@@ -257,7 +312,16 @@ export const ACTIONS = {
     corps(t, s) { const u = t % 0.7; s.saut = 0.05 * bosse(u, 0.22, 0.38); s.pli = 0.03 * bosse(u, 0, 0.26); s.tete.z = 0.09 * Math.sin(t * TAU / 1.4); s.tete.x = -0.08; },
   },
   approuve: { duree: [3, 3], f: 2, d: "pouce", g: "hanche", plier: true, visage: "content", corps(t, s) { s.tete.x = 0.1 * bosse(t, 0.5, 0.4) + 0.1 * bosse(t, 1, 0.4); s.tete.z = -0.1; s.buste.y = 0.1; s.appui = -1; } },
+  // Un message du téléphone : elle le lit
+  lit: {
+    duree: [6.5, 6.5], f: 1.8, d: "telephone", plier: true, visage: "content", regard: [-0.12, -1], accoude: { d: "telephoneAccoude", g: "traversPenchee" },
+    corps(t, s) { s.tete.x = 0.14; s.tete.z = 0.06 * Math.sin(t * 1.1); s.buste.x = 0.03; s.lacet = 0.2; s.appui = 0.8; },
+  },
   // --- quelque chose ne va pas
+  guette: {
+    duree: [6, 9], f: 1.7, libre: true, d: "longuevue", g: "hanche", plier: true, visage: "reflexion",
+    corps(t, s) { s.lacet = 0.55 * Math.sin(t * 0.9); s.buste.x = 0.05; s.tete.x = -0.02; s.appui = 0.6 * Math.sin(t * 0.9 - 0.4); },
+  },
   joues: { duree: [5, 8], f: 1.7, d: "joue", g: "joue", visage: "triste", corps(t, s) { s.tete.y = 0.25 * flot(t * 1.6, 0.5); s.tete.x = 0.07; s.buste.x = 0.05; s.buste.z = 0.05 * Math.sin(t * 2.2); s.appui = 0.9 * Math.sin(t * 2.2); s.epaules[0] = s.epaules[1] = 0.12; } },
   cherche: { duree: [4, 6], f: 1.7, libre: true, d: "visiere", visage: "reflexion", corps(t, s) { const o = Math.sin(t * 1.6); s.tete.y = 0.42 * o; s.buste.y = 0.22 * o; s.lacet = 0.45 * Math.sin(t * 1.6 - 0.4); s.buste.x = 0.12; s.appui = o; } },
   hesite: { duree: [5, 7], f: 1.6, d: "menton", visage: "triste", regard: [0.5, 0.3], corps(t, s) { s.tete.z = -0.1; s.tete.y = 0.15 * flot(t * 0.9, 1); s.lacet = -0.25; s.appui = 1.2 * Math.sin(t * 0.9); s.epaules[1] = 0.05; } },
@@ -328,12 +392,15 @@ export function pas(s, phase, hauteur) {
 
 // fond : poses de base, au hasard ; extra : glissés entre deux ; entree : au changement d'humeur, selon la précédente. assise : ce qui
 // change quand elle est assise ; tete : quand on ne voit qu'elle. jambes : de combien elles se balancent alors.
+/** Une Miku ne va nulle part sans son poireau : ce qui s'ajoute aux listes, debout, assise ou accoudée. */
+export const DE_MIKU = { tranquille: { extra: ["poireau", "poireau"] }, occupe: { fond: ["poireau", "poireau"] } };
+
 export const HUMEURS = {
   repos: { fond: ["dort"], extra: ["baille"], jambes: 0.1, tete: { fond: ["assoupie"], extra: [] } },
   tranquille: { fond: ["debout", "hanche", "dos", "devant", "fredonne"], extra: ["coucou", "etire", "regarde", "tour", "cheveux", "penche", "saute"], entree: { repos: "etire" },
     assise: { fond: ["genoux", "bord", "chantonne"], extra: ["coucou", "etire", "regarde", "cheveux"] }, tete: { fond: ["accoudee", "reveuse"], extra: [] } },
-  occupe: { fond: ["danse", "disco"], extra: ["applaudit", "tour", "saute"], entree: { repos: "etire" }, rythme: (energie) => 0.7 + 0.7 * energie, assise: { extra: ["applaudit"] }, tete: { fond: ["enRythme"], extra: [] } },
+  occupe: { fond: ["danse", "disco", "chante"], extra: ["applaudit", "tour", "saute"], entree: { repos: "etire" }, rythme: (energie) => 0.7 + 0.7 * energie, assise: { extra: ["applaudit"] }, tete: { fond: ["enRythme"], extra: ["chante"] } },
   attention: { fond: ["joues", "hesite"], extra: ["cherche"], jambes: 0.4, tete: { fond: ["soucieuse"], extra: [] } },
   alerte: { fond: ["agite", "court"], assise: { fond: ["agite"] }, jambes: 1.6, tete: { fond: ["alarmee"] } },
-  deconnecte: { fond: ["pense", "cherche"], extra: ["hausse"], tete: { fond: ["songeuse"], extra: [] } },
+  deconnecte: { fond: ["pense", "guette"], extra: ["hausse"], tete: { fond: ["songeuse"], extra: [] } },
 };

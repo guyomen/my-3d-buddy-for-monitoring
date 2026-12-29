@@ -49,7 +49,7 @@ export function creerPersonnage(toile, etat = INCONNU) {
       const [{ creerModele }, octets] = await Promise.all([import("./modele/scene.js"), lireModele(nom)]);      // three.js : seulement s'il sert
       if (voulu !== cle) return;
       toile.after(toile3d);
-      pret = await creerModele(toile3d, octets);
+      pret = await creerModele(toile3d, octets, nom);
       if (voulu !== cle) throw new Error("un autre personnage a été choisi entre-temps");
       modele = { ...pret, nom, toile: toile3d };
       habiller();

@@ -63,9 +63,9 @@ async function charger(octets) {
   return vrm;
 }
 
-/** octets : le fichier .vrm. La toile est dimensionnée par la feuille de style. */
-export async function creerModele(toile, octets) {
-  const vrm = await charger(octets), corps = new Corps(vrm), m = corps.mesures;
+/** octets : le fichier .vrm ; nom : celui du fichier. La toile est dimensionnée par la feuille de style. */
+export async function creerModele(toile, octets, nom) {
+  const vrm = await charger(octets), corps = new Corps(vrm, nom), m = corps.mesures;
   const rendu = new THREE.WebGLRenderer({ canvas: toile, alpha: true, antialias: true, powerPreference: "low-power" });
   rendu.setClearColor(0, 0);
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(CHAMP, 1, 0.05, 60), cible = new THREE.Object3D();

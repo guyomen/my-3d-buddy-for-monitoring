@@ -74,6 +74,8 @@ Le texte est facultatif, sauf pour `dire`.
 | `saluer` | coucou de la main | `etirer` | les bras bien hauts |
 | `applaudir` | bravo ! | `paniquer` | elle agite les bras |
 | `approuver` | le pouce levé | `courir` | elle court sur place |
+| `chanter` | un micro à la main | `guetter` | une longue-vue à l'œil |
+| `poireau` | elle le fait tournoyer | `lire` | elle lit son téléphone |
 | `betise` | elle pousse ou réduit une fenêtre | | |
 
 Les mouvements sont pour les modèles 3D ; un dessin dit seulement le texte. Si elle est en train de grimper, elle finit d'abord.
@@ -143,7 +145,8 @@ se fige, elle le dit : clic droit, *Relancer LibreHardwareMonitor*.
 
 Clic droit, *Personnage*, *Ajouter un modèle 3D…* : choisissez un fichier `.vrm`, il apparaît aussitôt et reste dans le menu. Il
 garde ses couleurs ; la température se lit à la lueur qui l'entoure. Il change de pose, s'étire, danse quand le PC travaille, et
-suit la souris des yeux.
+suit la souris des yeux. Il a aussi de quoi s'occuper les mains : un micro pour chanter quand le PC travaille, une longue-vue quand les
+capteurs sont introuvables, un téléphone pour lire vos messages. Et un poireau, si le modèle s'appelle Miku.
 
 Ses options sont dans le clic droit, *Modèle 3D* :
 

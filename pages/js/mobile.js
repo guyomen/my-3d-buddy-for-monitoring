@@ -18,6 +18,8 @@ const ACTIONS = {
   sauter: "Sauter de joie",
   danser: "Danser",
   disco: "Danser le disco",
+  chanter: "Chanter au micro",
+  poireau: "Faire tourner un poireau",
   tourner: "Tourner sur soi-même",
   douter: "Hausser les épaules",
   reflechir: "Réfléchir",

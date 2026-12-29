@@ -17,16 +17,22 @@ const DUREE_ACTION: f64 = 7.0; // secondes : le plus long d'une action, où elle
 const DUREE_MESSAGE: f64 = 30.0; // secondes : le temps de le voir, et de répondre
 const ATTENTE_MAX: Duration = Duration::from_secs(15); // qu'elle finisse de grimper ou de sauter
 
+const CITEES: usize = 12; // toutes, elles ne tiendraient pas dans la bulle
+
 const BETISE: &str = "betise";
+/// Le mouvement d'un message du téléphone, si on n'en a pas choisi un autre.
+const LECTURE: &str = "lit";
 
 pub const COMMANDES: [&str; 2] = ["--action", "--minuteur"];
 
 /// Ce qu'on peut demander, le mouvement de mouvements.js, et ce qu'en dit « --help ». « dire » n'a pas de mouvement, et la
 /// bêtise est l'affaire de la promenade.
-pub const ACTIONS: [(&str, &str, &str); 17] = [
+pub const ACTIONS: [(&str, &str, &str); 21] = [
     ("dire", "", "elle dit le texte, sans rien faire de spécial"),
     ("danser", "danse", "les poings en rythme"),
     ("disco", "disco", "un bras en l'air, puis l'autre"),
+    ("chanter", "chante", "un micro à la main"),
+    ("poireau", "poireau", "elle fait tournoyer un poireau, comme Miku"),
     ("sauter", "saute", "deux petits sauts de joie"),
     ("tourner", "tour", "un tour sur elle-même"),
     ("saluer", "coucou", "coucou de la main"),
@@ -37,6 +43,8 @@ pub const ACTIONS: [(&str, &str, &str); 17] = [
     ("bouder", "boude", "fâchée, elle regarde ailleurs"),
     ("douter", "hausse", "elle hausse les épaules"),
     ("reflechir", "pense", "la main au menton"),
+    ("guetter", "guette", "une longue-vue à l'œil"),
+    ("lire", LECTURE, "elle lit son téléphone"),
     ("etirer", "etire", "les bras bien hauts"),
     ("paniquer", "agite", "elle agite les bras"),
     ("courir", "court", "elle court sur place"),
@@ -112,7 +120,8 @@ pub fn a_distance(demande: &str) -> Option<&'static str> {
 
 /// Un message du téléphone. `false` : elle a déjà trop de choses à dire.
 pub fn transmettre(id: u64, texte: &str, mouvement: &'static str) -> bool {
-    let (texte, action, quand) = (nettoyer(texte), Some(mouvement), Quand::Aussitot);
+    let action = Some(if mouvement.is_empty() { LECTURE } else { mouvement });
+    let (texte, quand) = (nettoyer(texte), Quand::Aussitot);
     ranger(&mut ouvrir(&FILE), Annonce { texte, action, quand, sonne: true, message: Some(id) })
 }
 
@@ -249,9 +258,10 @@ fn reconnaitre(demande: &str) -> Option<(&'static str, &'static str)> {
 
 /// Celui qui a tapé la commande n'a pas de fenêtre où lire une erreur : c'est elle qui répond.
 fn inconnue(demande: &str) -> String {
-    let noms = ACTIONS.map(|(nom, ..)| nom).join(", ");
+    let noms = ACTIONS[..CITEES].iter().map(|(nom, ..)| *nom).collect::<Vec<_>>().join(", ");
     let demande: String = demande.chars().take(20).collect();
-    if demande.is_empty() { format!("Je sais : {noms}.") } else { format!("« {demande} » ? Je sais : {noms}.") }
+    let suite = format!("Je sais : {noms}… Tout est dans « --help ».");
+    if demande.is_empty() { suite } else { format!("« {demande} » ? {suite}") }
 }
 
 /// S'adresse à la vigie déjà ouverte, sans jamais en ouvrir une.

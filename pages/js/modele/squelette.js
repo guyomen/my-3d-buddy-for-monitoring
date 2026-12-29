@@ -92,6 +92,8 @@ export const MAINS = {
   offerte: { plis: [0.12, 0.2, 0.28, 0.32], ecart: 0.08, pouce: [0, -0.3, 0.05] },
   poing: { plis: [1.35, 1.42, 1.45, 1.45], ecart: 0, pouce: [0.75, 0.35, 0.6] },
   index: { plis: [0.18, 1.2, 1.35, 1.4], ecart: 0, pouce: [0.6, 0.3, 0.5] },
+  prise: { plis: [0.95, 1.05, 1.1, 1.15], ecart: 0, pouce: [0.65, 0.3, 0.45] },       // autour d'un manche
+  tenue: { plis: [0.45, 0.5, 0.55, 0.6], ecart: 0.05, pouce: [0.55, 0.1, 0.2] },        // un objet plat
   pouce: { plis: [1.4, 1.45, 1.48, 1.5], ecart: 0, pouce: [-0.15, -0.75, -0.1] },
 };
 
@@ -128,6 +130,8 @@ export function mesurer(vrm) {
     paume: P.distanceTo(doigt) * 1.15, cuisse, cheville, J1: cuisse.distanceTo(genou), J2: genou.distanceTo(cheville),
   };
   m.B = m.L1 + m.L2;
+  // Le creux de la main, où se tient un objet : à quelle distance du poignet, et sous l'os
+  m.creux = Math.min(P.distanceTo(pos('leftMiddleProximal') ?? doigt) * 1.12, 0.75 * m.paume); m.epaisseurMain = 0.1 * m.paume;
   m.bras = new Set();                                          // les maillages qui ont un bout de bras
   // De profil, les jambes d'un modèle ne sont pas tout à fait verticales au repos
   const profil = (a, b) => v3(0, b.y - a.y, b.z - a.z).normalize();
@@ -217,6 +221,7 @@ export function mesurer(vrm) {
   m.faceZ = visage.reduce((a, q) => Math.max(a, Math.abs(q.x) < E.x && q.y < oeil.y ? q.z : -1), tete.z + 0.03);
   m.menton = visage.reduce((a, q) => (Math.abs(q.x) < E.x * 0.4 && q.z > lerp(tete.z, m.faceZ, 0.6) ? Math.min(a, q.y) : a), oeil.y);
   m.menton = clamp(m.menton, tete.y - 0.05 * m.sommet, tete.y + 0.03 * m.sommet);
+  m.objet = Math.max(m.paume, 0.3 * (m.sommet - m.menton));    // l'échelle de ce qu'elle tient : d'après sa main, ou sa tête si elle a de toutes petites mains
   m.joue = visage.reduce((a, q) => (q.y > m.menton && q.y < oeil.y + (oeil.y - m.menton) ? Math.max(a, Math.abs(q.x)) : a), 0) || E.x;
 
   // Bras au repos : le plus petit écart qui garde manche et main hors du corps et de la jupe.
