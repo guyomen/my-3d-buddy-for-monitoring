@@ -62,14 +62,34 @@ export function syllabes(texte) {
   return morceaux.slice(0, SYLLABES_MAX).map((m) => (/^\d$/.test(m) ? "te" : /[a-z]/.test(m) ? m : ","));
 }
 
+/** Quand chaque syllabe se dit, en secondes ; voyelle : celle qu'on entend. */
+export function paroles(texte) {
+  const dites = [];
+  let duree = 0;
+  for (const son of syllabes(texte)) {
+    if (son !== ",") dites.push({ son, voyelle: son.match(/[aeiouy]/)[0], debut: duree });
+    duree += son === "," ? SILENCE : SYLLABE;
+  }
+  return { dites, duree };
+}
+
+/** Ce que fait la bouche, t secondes après le début : null si elle ne parle pas, sinon { voyelle }, null entre deux syllabes. */
+export function boucheA({ dites, duree }, t) {
+  if (!dites.length || t < 0 || t >= duree) return null;
+  return { voyelle: dites.find(({ debut }) => t >= debut && t < debut + SYLLABE * 0.65)?.voyelle ?? null };
+}
+
 let enCours = null;                                             // une seule phrase à la fois
 
-/** Fait babiller le texte ; retard, en secondes. */
+/** Fait babiller le texte ; retard, en secondes. Rend une fonction qui dit à tout moment ce que fait la bouche, même voix coupée. */
 export function parler(texte, personnage, reglages, retard = 0) {
   enCours?.fermer(0);
   enCours = null;
-  const suite = syllabes(texte);
-  if (!reglages?.voix || !reglages.volume || !suite.some((s) => s !== ",")) return;
+  const phrase = paroles(texte), { dites, duree } = phrase;
+  if (!reglages?.voix || !reglages.volume || !dites.length) {
+    const debut = performance.now() / 1000 + retard;
+    return () => boucheA(phrase, performance.now() / 1000 - debut);
+  }
   const voix = enCours = ouvrir(reglages.volume), { ctx, sortie } = voix, base = hauteurDe(personnage);
   const gorge = ctx.createOscillator(), souffle = ctx.createGain(), depart = ctx.currentTime + 0.05 + retard;
   gorge.type = "sawtooth";
@@ -88,11 +108,9 @@ export function parler(texte, personnage, reglages, retard = 0) {
   bruit.getChannelData(0).forEach((_, i, d) => { d[i] = (Math.random() * 2 - 1) * (1 - i / d.length); });
 
   const question = /\?[^\p{L}]*$/u.test(texte);
-  let t = depart;
-  for (const [i, s] of suite.entries()) {
-    if (s === ",") { t += SILENCE; continue; }
-    const monte = question && i > suite.length - 5 ? 1.12 + 0.08 * (i - suite.length + 4) : 1;
-    const hauteur = base * monte * (0.9 + Math.random() * 0.22), voyelle = s.match(/[aeiouy]/)[0];
+  for (const [i, { son, voyelle, debut }] of dites.entries()) {
+    const t = depart + debut, monte = question && i > dites.length - 4 ? 1.12 + 0.08 * (i - dites.length + 3) : 1;
+    const hauteur = base * monte * (0.9 + Math.random() * 0.22);
     gorge.frequency.setValueAtTime(hauteur * 1.06, t);
     gorge.frequency.linearRampToValueAtTime(hauteur, t + SYLLABE);
     bouche.forEach((filtre, n) => filtre.frequency.setValueAtTime(FORMANTS[voyelle][n], t));
@@ -100,16 +118,17 @@ export function parler(texte, personnage, reglages, retard = 0) {
     souffle.gain.linearRampToValueAtTime(0.5, t + 0.014);
     souffle.gain.setValueAtTime(0.5, t + SYLLABE * 0.55);
     souffle.gain.linearRampToValueAtTime(0, t + SYLLABE * 0.95);
-    if (/^[cfkpqstxz]/.test(s)) {                               // une consonne sourde : un petit souffle
+    if (/^[cfkpqstxz]/.test(son)) {                               // une consonne sourde : un petit souffle
       const source = ctx.createBufferSource(), gain = ctx.createGain();
       source.buffer = bruit;
       gain.gain.value = 0.12;
       source.connect(gain).connect(sortie);
       source.start(Math.max(0, t - 0.012));
     }
-    t += SYLLABE;
   }
   gorge.start(depart);
-  gorge.stop(t);
-  voix.fermer(t - ctx.currentTime + 0.3);
+  gorge.stop(depart + duree);
+  voix.fermer(depart + duree - ctx.currentTime + 0.3);
+  // L'horloge du son, et non celle de la page : il peut mettre un moment à démarrer
+  return () => (ctx.state === "closed" ? null : boucheA(phrase, ctx.currentTime - (ctx.outputLatency || 0) - depart));
 }

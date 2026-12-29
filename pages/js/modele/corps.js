@@ -51,6 +51,7 @@ export class Corps {
     this.assise = new Ressort(0, 0.7, 1); this.surSiege = false; this.accoudee = false; this.jambes = 0; this.jupe = [];
     this.cap = new Ressort(0, 1.8, 1); this.serre = new Ressort(0, 2, 1); this.conduite = new Ressort(0, 3, 1);
     this.fermeture = new Ressort(0, 0.9, 1);
+    this.bouche = null; this.parole = null;                   // bouche : voir parler(), dans sons.js ; parole : ce qu'elle en dit maintenant
     this.clin = { debut: -1, prochain: 1.5 };
     this.lacet = new Ressort(0, 1.3, 1); this.tangage = new Ressort(0, 1.3, 1);
     this.quats = {};
@@ -244,7 +245,7 @@ export class Corps {
     }
     // Rire les yeux fermés, oui, mais pas trop longtemps
     const visage = def.visage === "joie" && this.action.t % 5 > 2.2 ? "content" : def.visage;
-    this.visage.avancer(dt, visage, Math.max(this.clignement(), this.fermeture.pas(def.yeux ?? 0, dt)));
+    this.visage.avancer(dt, visage, Math.max(this.clignement(), this.fermeture.pas(def.yeux ?? 0, dt)), this.parole = this.bouche?.() ?? null);
 
     const { humanoid, lookAt, nodeConstraintManager, springBoneManager, materials } = this.vrm;
     humanoid.update();

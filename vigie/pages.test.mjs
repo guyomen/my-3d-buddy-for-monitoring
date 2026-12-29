@@ -6,7 +6,7 @@ import { creerCaresse } from "../pages/js/caresse.js";
 import { morceaux } from "../pages/js/courbes.js";
 import { debit, degres, ghz, go, goSur, insecable } from "../pages/js/format.js";
 import { humeurDe } from "../pages/js/humeurs.js";
-import { syllabes } from "../pages/js/sons.js";
+import { boucheA, paroles, syllabes } from "../pages/js/sons.js";
 
 test("les valeurs s'écrivent en français", () => {
   const lus = [degres(58.4), degres(null), ghz(4250), go(7.25), go(931), goSur(11.8, 32), goSur(null, 32), debit(2048), debit(3 * 1024 ** 2)];
@@ -28,6 +28,18 @@ test("la voix suit les syllabes", () => {
   assert.deepEqual(syllabes("Coucou, ça va ?"), ["cou", "cou", ",", "ca", "va", ","]);
   assert.deepEqual(syllabes("12 °C"), ["te", "te"]);
   assert.equal(syllabes("la ".repeat(100)).length, 36);
+});
+
+test("la bouche suit la voix", () => {
+  const phrase = paroles("Oui, la !"), a = (t) => boucheA(phrase, t);
+  assert.deepEqual(phrase.dites.map((d) => d.voyelle), ["o", "a"]);
+  assert.equal(a(-0.01), null);                                  // le signal sonne d'abord
+  assert.deepEqual(a(0.01), { voyelle: "o" });
+  assert.deepEqual(a(0.08), { voyelle: null });                  // elle se referme un peu entre deux syllabes
+  assert.deepEqual(a(0.15), { voyelle: null });                  // la virgule
+  assert.deepEqual(a(phrase.dites[1].debut + 0.01), { voyelle: "a" });
+  assert.equal(a(phrase.duree), null);
+  assert.equal(boucheA(paroles("… !"), 0), null);
 });
 
 test("une veille du PC coupe la courbe", () => {

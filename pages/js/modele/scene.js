@@ -188,10 +188,10 @@ export async function creerModele(toile, octets) {
   tailler();
   let avant = performance.now(), tours = 0, boucle = 0;
   // Quand sa fenêtre avance, il faut autant d'images que de pas de la fenêtre : sinon, les pieds tremblent sur place
-  const suivante = () => { boucle = setTimeout(tour, 1000 / (corps.geste || Math.abs(corps.assise.v) > 0.02 ? EN_PROMENADE : IMAGES_PAR_SECONDE)); };
+  const suivante = () => { boucle = setTimeout(tour, 1000 / (corps.geste || corps.parole || Math.abs(corps.assise.v) > 0.02 ? EN_PROMENADE : IMAGES_PAR_SECONDE)); };
   function tour() {
     suivante();
-    if (document.hidden || (humeur === "repos" && ++tours % 2)) return;       // deux fois moins d'images pendant la sieste
+    if (document.hidden || (humeur === "repos" && !corps.parole && ++tours % 2)) return;       // deux fois moins d'images pendant la sieste
     const maintenant = performance.now(), dt = Math.min((maintenant - avant) / 1000, 0.1);
     avant = maintenant;
     avancer(dt);
@@ -223,6 +223,7 @@ export async function creerModele(toile, octets) {
     },
     porter() { corps.porter(true); },
     saluer() { corps.saluer(); },
+    parler(bouche) { if (!reduit.matches) corps.bouche = bouche; },
     agir(nom, duree) { if (!reduit.matches) corps.agir(nom, duree); },
     caresser() { if (!reduit.matches) corps.caresser(); },
     corps, avancer, dessiner,

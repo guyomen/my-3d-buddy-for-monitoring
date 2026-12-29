@@ -48,7 +48,8 @@ Tout se règle, ou se coupe, dans *Réglages…*, *Annonces*.
 ### Avec du son
 
 Elle fait « dring » quand un minuteur sonne, et joue quelques notes quand le PC a un problème. Ce qu'elle a à dire, elle le babille
-aussi, avec une petite voix de jeu vidéo, différente pour chaque personnage. Pendant un jeu en plein écran, seuls les minuteurs,
+aussi, avec une petite voix de jeu vidéo, différente pour chaque personnage ; un modèle 3D
+remue la bouche en même temps, même voix coupée. Pendant un jeu en plein écran, seuls les minuteurs,
 les messages du téléphone et les alertes sonnent encore. Les sons et la voix se coupent séparément, et le volume se règle, dans *Réglages…*, *Sons*.
 
 ### Depuis un autre programme

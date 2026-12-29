@@ -36,7 +36,7 @@ function jouee() {
 
 // ---------------------------------------------------------------- les sons
 /** Elle se tait pendant un jeu en plein écran : seuls les minuteurs et les alertes sonnent encore. */
-function babiller(texte, retard) { if (etat && !etat.jeu) parler(texte, etat.personnage, etat.sons, retard); }
+function babiller(texte, retard) { if (etat && !etat.jeu) personnage.parler(parler(texte, etat.personnage, etat.sons, retard)); }
 
 const sonnes = new Map();                      // quand chaque problème a sonné
 let grave = 0, probleme = "";
