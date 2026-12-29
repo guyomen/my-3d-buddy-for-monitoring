@@ -2,9 +2,12 @@ Un petit personnage flotte sur votre bureau et surveille le PC : températures, 
 
 ### Nouveau
 
-- **La vigie sur le téléphone** : clic droit, *Téléphone…*, puis un QR code à scanner. Un téléphone sur le même wifi voit l'état du PC et ses jauges, et peut faire parler la vigie, avec le mouvement de son choix. Rien à installer sur le téléphone : c'est une page web.
-- **On lui répond d'un clic** : la bulle propose « J'arrive ! », « Attends un peu », « Oui », « Non » et « Merci ». La fenêtre *Téléphone…* garde la conversation, et permet d'écrire autre chose.
-- **Éteint au départ**, et protégé par une clé, dans le QR code. Les bêtises sont refusées à distance, et les programmes ouverts ne sont pas montrés. [Le mode d'emploi](https://github.com/guyomen/my-3d-buddy-for-monitoring#sur-le-téléphone), avec quoi faire si le pare-feu de Windows bloque.
+Tout concerne les modèles 3D (`.vrm`) :
+
+- **Ils parlent avec la bouche**, qui suit la voix du personnage, même quand le son est coupé.
+- **Ils ont des objets en main** : un micro pour chanter quand le PC travaille, une longue-vue quand les capteurs sont introuvables, et un téléphone pour lire vos messages. Et un poireau, si le modèle s'appelle Miku.
+- **À la demande** : `--action poireau`, `chanter`, `lire` et `guetter`. Le poireau et le micro sont aussi dans la liste du téléphone.
+- **Corrigé** : au repos, la bouche de beaucoup de modèles restait entrouverte, et certains ne clignaient presque jamais des yeux.
 
 ### Installer
 
@@ -17,7 +20,7 @@ Pour mettre à jour, installez la nouvelle version par-dessus : vos réglages et
 ### Ce qu'elle sait faire
 
 - **Trois personnages** : Gabie, la petite vigie du grand mât ; Aurélie, la méduse maître-nageuse ; et Mini Miku.
-- **Vos propres modèles 3D** : ajoutez un fichier `.vrm`. Il change de pose, danse quand le PC travaille et suit la souris des yeux.
+- **Vos propres modèles 3D** : ajoutez un fichier `.vrm`. Il change de pose, danse ou chante quand le PC travaille, et suit la souris des yeux.
 - **Des humeurs** : la sieste quand il ne se passe rien, la panique quand c'est grave.
 - **Les jauges et les courbes** : un clic sur le personnage. Quand la mémoire se remplit, il dit quels programmes la prennent.
 - **Une page pour le téléphone**, sur le wifi de la maison : voir le PC, et lui laisser un message que la vigie dira.
