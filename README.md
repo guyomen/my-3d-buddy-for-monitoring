@@ -95,6 +95,13 @@ Par exemple, pour savoir quand [Claude Code](https://code.claude.com/docs) a fin
 }
 ```
 
+## Faire un audit
+
+Clic droit, *Faire un audit…* : en quelques secondes, elle regarde les températures, la mémoire, les disques, les fichiers
+temporaires, les programmes au démarrage et quelques réglages de Windows. Pour chaque point à revoir, elle dit pourquoi, quoi faire
+et ce qu'on risque ; le bouton *Ouvrir*, quand il y en a un, mène au bon écran. Elle ne change et n'efface rien elle-même, et
+l'audit reste sur le PC.
+
 ## Sur le téléphone
 
 Une page web, pour un téléphone sur le même wifi : l'état du PC, et de quoi faire parler la vigie. Quelqu'un de la maison peut
@@ -280,6 +287,7 @@ L'application est dans `vigie/` : du Rust, et [Tauri](https://v2.tauri.app/) pou
 
 - `capteurs.rs` lit LibreHardwareMonitor, `etat.rs` compare aux seuils et en déduit l'humeur, `phrases.rs` choisit ce qu'elle
   dit (des phrases écrites d'avance, sans IA), `moniteur.rs` répète tout ça toutes les 2 secondes.
+- `audit.rs` juge le PC avec des règles, d'après ce que lit `inventaire.rs` et ce que la surveillance sait. Sa page : `audit.html`.
 - `led.rs` choisit la couleur de la LED et ne l'envoie que si elle change, ou pour la prolonger : la station l'éteint après
   10 secondes sans nouvelles.
 - `annonces.rs` : la file de ce qu'elle a à dire ou à jouer, et `--action`. S'en servent `minuteur.rs`, `bilan.rs` (les

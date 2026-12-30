@@ -75,7 +75,6 @@ impl Vue {
     }
 
     /// La pire valeur tenue de chaque mesure, et les minutes que couvrent les points qui ont servi.
-    #[allow(dead_code)] // la tâche 3 (la fenêtre de l'audit) s'en sert et retire cette ligne
     pub fn pires(&self) -> (Mesures, f64) {
         let cfg = self.cfg();
         let c = &cfg.capteurs;

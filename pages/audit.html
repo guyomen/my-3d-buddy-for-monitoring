@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>L'audit du PC</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="reglages.css">
+<link rel="stylesheet" href="audit.css">
+</head>
+<body>
+<main>
+  <h1>L'audit du PC</h1>
+  <p id="etat" role="status"></p>
+  <div id="constats"></div>
+  <details id="reste" class="carte" hidden>
+    <summary></summary>
+    <ul></ul>
+  </details>
+  <div class="pied">
+    <p id="erreur" role="alert"></p>
+    <button type="button" id="refaire" class="principal">Refaire</button>
+  </div>
+</main>
+<script type="module" src="js/audit.js"></script>
+</body>
+</html>

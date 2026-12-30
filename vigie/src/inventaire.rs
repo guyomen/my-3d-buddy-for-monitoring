@@ -1,7 +1,5 @@
 //! Ce que Windows dit du PC, pour l'audit : des lectures seules, sans droits d'administrateur.
 //! Chacune est isolée : celle qui échoue laisse sa valeur « pas pu lire » et n'arrête pas les autres.
-// Rien ne l'appelle encore hors des tests : la tâche 3 (la fenêtre) retire cette ligne.
-#![allow(dead_code)]
 use crate::audit::{Barrette, Economie, Ecran, Inventaire, Pilote, Temporaire};
 use std::collections::HashSet;
 use std::io::ErrorKind;
@@ -293,9 +291,12 @@ fn demarrage() -> Option<Vec<String>> {
 
 const ECONOMIE: &str = "a1841308-3541-4fab-bc81-f71556f20b4a";
 const ECONOMIE_EN_PLUS: &str = "961cc777-2547-4f9d-8174-7d86181b8a7a";
+const HAUTE_PERFORMANCE: &str = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c";
 
 /// `economiseur` : l'économiseur d'énergie est allumé.
 fn economie(plan: &str, en_plus: Option<&str>, economiseur: bool) -> Economie {
+    // En haute performance, Windows ne tient pas compte de ce réglage, qui peut rester d'avant
+    let en_plus = en_plus.filter(|_| !plan.eq_ignore_ascii_case(HAUTE_PERFORMANCE));
     if plan.eq_ignore_ascii_case(ECONOMIE) {
         Economie::Plan
     } else if economiseur || en_plus.is_some_and(|m| m.eq_ignore_ascii_case(ECONOMIE_EN_PLUS)) {
@@ -469,11 +470,19 @@ fn choisir_carte(
     la.max_by_key(|(_, memoire, _)| *memoire).map(|(nom, _, cle)| (nom, cle))
 }
 
+fn est_une_carte(materiel: &str) -> bool {
+    materiel.to_uppercase().starts_with("PCI\\")
+}
+
 fn pilote(adaptateurs: &[DISPLAY_DEVICEW]) -> Option<Pilote> {
     let presentes: Vec<_> = adaptateurs.iter().map(|a| texte(&a.DeviceString)).collect();
     let cartes = (0..100).filter_map(|n| {
         let cle = format!("{CARTES}\\{n:04}");
         let nom = chaine(HKEY_LOCAL_MACHINE, &cle, "DriverDesc")?;
+        // Un écran virtuel (partage d'écran, tablette…) a aussi un pilote, mais ce n'est pas une carte
+        if !est_une_carte(&chaine(HKEY_LOCAL_MACHINE, &cle, "MatchingDeviceId")?) {
+            return None;
+        }
         let octets = valeur(HKEY_LOCAL_MACHINE, &cle, "HardwareInformation.qwMemorySize", RRF_RT_QWORD);
         let memoire = octets.and_then(|o| o.try_into().ok()).map_or(0, u64::from_le_bytes);
         Some((nom, memoire, cle))

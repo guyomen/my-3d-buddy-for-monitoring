@@ -2,7 +2,7 @@
 use crate::choix::{Choix, LUEUR, MODELE, MODES, PERSONNAGES, PIEDS, TAILLES, cle_taille};
 use crate::commun::{explorer, ouvrir};
 use crate::fenetres::{Bureau, PERSONNAGE, ouvrir_mesures, redimensionner};
-use crate::{capteurs, danses, maj, minuteur, modeles, reglages, telephone};
+use crate::{audit, capteurs, danses, maj, minuteur, modeles, reglages, telephone};
 use std::{fs, os::windows::ffi::OsStrExt, path::PathBuf};
 use tauri::menu::{CheckMenuItem, IsMenuItem, Menu as MenuTauri, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -69,6 +69,7 @@ impl Menu {
             app,
             &[
                 &ligne("mesures", "Voir les mesures")?,
+                &ligne("audit", "Faire un audit…")?,
                 &ligne("visible", "Montrer ou cacher le personnage")?,
                 &minuteur::menu(app)?,
                 &PredefinedMenuItem::separator(app)?,
@@ -187,6 +188,7 @@ pub fn installer_icone(app: &App, menu: &Menu) -> tauri::Result<()> {
 pub fn clic(app: &AppHandle, id: &str) {
     match id {
         "mesures" => ouvrir_mesures(app),
+        "audit" => audit::montrer(app),
         "visible" => {
             if let Some(f) = app.get_webview_window(PERSONNAGE) {
                 let _ = if f.is_visible().unwrap_or(false) { f.hide() } else { f.show() };

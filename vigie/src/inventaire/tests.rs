@@ -104,6 +104,8 @@ fn le_mode_econome() {
     assert_eq!(economie("autre", Some(ECONOMIE_EN_PLUS), false), Mode);
     assert_eq!(economie("autre", None, true), Mode);
     assert_eq!(economie("autre", None, false), Non);
+    assert_eq!(economie(HAUTE_PERFORMANCE, Some(ECONOMIE_EN_PLUS), false), Non);
+    assert_eq!(economie(HAUTE_PERFORMANCE, None, true), Mode);
     assert_eq!(economie("autre", Some("00000000-0000-0000-0000-000000000000"), false), Non);
 }
 
@@ -131,6 +133,8 @@ fn le_choix_de_la_carte() {
     assert_eq!(choisir(&["Intégrée", "Dédiée", "Dédiée"]).unwrap(), "0002");
     assert_eq!(choisir(&["Intégrée"]).unwrap(), "0001");
     assert_eq!(choisir(&["Inconnue"]), None);
+    assert!(est_une_carte("PCI\\VEN_1002&DEV_73FF") && est_une_carte("pci\\ven_8086"));
+    assert!(!est_une_carte("Root\\EcranVirtuel") && !est_une_carte(""));
 }
 
 #[test]

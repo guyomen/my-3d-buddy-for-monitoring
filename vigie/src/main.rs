@@ -68,6 +68,8 @@ fn main() {
             fenetres::musique,
             fenetres::danse_finie,
             fenetres::menu,
+            audit::faire_audit,
+            audit::ouvrir_audit,
             reglages::lire_reglages,
             reglages::enregistrer_reglages,
             reglages::ouvrir_config,

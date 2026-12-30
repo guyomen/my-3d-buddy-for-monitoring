@@ -1,11 +1,16 @@
-//! L'audit du PC : des règles constatent ce qui mérite d'être vu. Que du calcul, sans rien lire de Windows.
-// Rien ne l'appelle encore hors des tests : la tâche 3 (la fenêtre) retire cette ligne.
-#![allow(dead_code)]
+//! L'audit du PC : des règles constatent ce qui mérite d'être vu. Les règles ne sont que du calcul ; la fenêtre, à la fin, leur
+//! donne ce que Windows et la surveillance savent.
+use crate::annonces::{self, Quand};
 use crate::capteurs::Mesures;
+use crate::commun::explorer;
 use crate::config::Seuils;
-use crate::memoire;
-use crate::moniteur::Instantane;
+use crate::moniteur::{Instantane, Vue};
+use crate::{inventaire, memoire};
 use serde::Serialize;
+use std::ffi::OsString;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder};
 
 const TEMPORAIRE: [f64; 2] = [5.0, 10.0]; // Go : à vérifier, puis à faire
 const DEMARRAGE: usize = 8; // programmes au démarrage avant d'en parler
@@ -547,6 +552,90 @@ pub fn resume(constats: &[Constat]) -> String {
     texte.chars().take(BULLE - 1).chain(['…']).collect()
 }
 
+// ---------------------------------------------------------------- la fenêtre
+
+const FENETRE: &str = "audit";
+static EN_COURS: AtomicBool = AtomicBool::new(false);
+
+/// Tenu tant qu'un audit tourne, et rendu même s'il plante.
+struct Tour<'a>(&'a AtomicBool);
+
+impl<'a> Tour<'a> {
+    fn prendre(occupe: &'a AtomicBool) -> Option<Self> {
+        (!occupe.swap(true, SeqCst)).then(|| Tour(occupe))
+    }
+}
+
+impl Drop for Tour<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, SeqCst);
+    }
+}
+
+pub fn montrer(app: &AppHandle) {
+    let app = app.clone();
+    // Comme pour les mesures : sous Windows, créer une fenêtre depuis un code synchrone bloque l'application
+    tauri::async_runtime::spawn(async move {
+        if let Some(f) = app.get_webview_window(FENETRE) {
+            let _ = f.unminimize().and_then(|()| f.set_focus());
+            return;
+        }
+        let fenetre = WebviewWindowBuilder::new(&app, FENETRE, WebviewUrl::App("audit.html".into()))
+            .title("L'audit du PC")
+            .inner_size(640.0, 760.0)
+            .min_inner_size(380.0, 400.0)
+            .center()
+            .always_on_top(true) // comme le personnage, sinon il la cacherait
+            .build();
+        if let Err(e) = fenetre {
+            eprintln!("fenêtre de l'audit : {e}");
+        }
+    });
+}
+
+#[tauri::command]
+pub async fn faire_audit(vue: State<'_, Vue>) -> Result<Vec<Constat>, String> {
+    let Some(tour) = Tour::prendre(&EN_COURS) else {
+        return Err("Un audit est déjà en cours. Attendez quelques secondes, puis cliquez sur « Refaire ».".into());
+    };
+    let vue = vue.inner().clone();
+    // La lecture du disque prend des secondes : ni l'interface ni la surveillance n'attendent
+    let audit = tauri::async_runtime::spawn_blocking(move || {
+        let _tour = tour;
+        let inventaire = inventaire::lire();
+        // Après la lecture : ce sont les relevés du moment
+        let (pires, minutes) = vue.pires();
+        let releves = Releves { instantane: vue.instantane(), pires, minutes, seuils: vue.cfg().seuils };
+        let constats = examiner(&inventaire, &releves);
+        annonces::annoncer(&resume(&constats), Quand::Aussitot);
+        constats
+    });
+    audit.await.map_err(|_| "L'audit s'est arrêté en route. Cliquez sur « Refaire ».".into())
+}
+
+/// La liste fixe de ce que les boutons ouvrent : la page ne donne que le nom d'un constat, jamais une adresse.
+fn adresse(id: &str, temporaire: impl FnOnce() -> Option<PathBuf>) -> Option<OsString> {
+    let adresse = match id {
+        "disque" => "ms-settings:storagesense",
+        // Sans la barre oblique de la fin : entre guillemets, l'Explorateur la lirait de travers
+        "temporaire" => return Some(temporaire()?.components().collect::<PathBuf>().into()),
+        "demarrage" => "ms-settings:startupapps",
+        "alimentation" => "shell:::{025A5937-A6BE-4686-A844-36FE4BEC8B6D}",
+        "mode_alimentation" => "ms-settings:powersleep",
+        "ecran" => "ms-settings:display-advanced",
+        "redemarrage" => "ms-settings:windowsupdate",
+        _ => return None,
+    };
+    Some(adresse.into())
+}
+
+#[tauri::command]
+pub fn ouvrir_audit(id: String) -> Result<(), String> {
+    let adresse = adresse(&id, inventaire::dossier_temporaire).ok_or("Je n'ai rien à ouvrir pour ça.")?;
+    explorer(adresse);
+    Ok(())
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -660,6 +749,11 @@ pub(crate) mod tests {
         let c = un(&examiner(&pc(), &r), "temperature_gpu");
         assert_eq!(c.gravite, AFaire);
         assert!(c.mesure.starts_with("Jusqu'à 105,0 °C à son point le plus chaud"), "{}", c.mesure);
+        // Le pire niveau, pas le plus grand nombre : 90 °C est normal pour un point chaud, 81 °C ne l'est pas pour la carte
+        r.pires.insert("gpu_point_chaud", Some(90.0));
+        let c = un(&examiner(&pc(), &r), "temperature_gpu");
+        assert_eq!(c.gravite, AVerifier);
+        assert!(c.mesure.starts_with("Jusqu'à 81,0 °C ces"), "{}", c.mesure);
     }
 
     #[test]
@@ -942,5 +1036,40 @@ pub(crate) mod tests {
     fn la_gravite_s_ecrit_comme_la_page_l_attend() {
         let json = serde_json::to_value([AFaire, AVerifier, Correct, Illisible]).unwrap();
         assert_eq!(json, serde_json::json!(["a_faire", "a_verifier", "correct", "illisible"]));
+    }
+
+    #[test]
+    fn les_adresses_des_boutons() {
+        let temp = || Some(PathBuf::from("C:\\Users\\Jean Dupont\\AppData\\Local\\Temp\\"));
+        for (id, attendue) in [
+            ("disque", "ms-settings:storagesense"),
+            ("temporaire", "C:\\Users\\Jean Dupont\\AppData\\Local\\Temp"),
+            ("demarrage", "ms-settings:startupapps"),
+            ("alimentation", "shell:::{025A5937-A6BE-4686-A844-36FE4BEC8B6D}"),
+            ("mode_alimentation", "ms-settings:powersleep"),
+            ("ecran", "ms-settings:display-advanced"),
+            ("redemarrage", "ms-settings:windowsupdate"),
+        ] {
+            assert_eq!(adresse(id, temp), Some(attendue.into()), "{id}");
+        }
+        for id in ["", "ram", "vitesse_ram", "pilote_gpu", "ms-settings:display", "C:\\Windows"] {
+            assert_eq!(adresse(id, temp), None, "{id}");
+        }
+        assert_eq!(adresse("temporaire", || None), None);
+    }
+
+    #[test]
+    fn un_seul_audit_a_la_fois_meme_apres_un_plantage() {
+        let occupe = AtomicBool::new(false);
+        let premier = Tour::prendre(&occupe);
+        assert!(premier.is_some() && Tour::prendre(&occupe).is_none());
+        // Le refus n'a pas rendu le tour du premier
+        assert!(Tour::prendre(&occupe).is_none());
+        drop(premier);
+        let plantage = std::panic::catch_unwind(|| {
+            let _tour = Tour::prendre(&occupe);
+            panic!("l'audit plante");
+        });
+        assert!(plantage.is_err() && Tour::prendre(&occupe).is_some());
     }
 }
