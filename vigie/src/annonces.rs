@@ -105,7 +105,14 @@ fn duree(texte: &str) -> f64 {
 
 pub fn annoncer(texte: &str, quand: Quand) {
     let annonce = Annonce { texte: nettoyer(texte), action: None, quand, sonne: false, message: None };
-    ranger(&mut ouvrir(&FILE), annonce);
+    ranger_une_fois(&mut ouvrir(&FILE), annonce);
+}
+
+/// La même phrase, déjà en attente, n'est pas redite : plusieurs audits de suite, par exemple.
+fn ranger_une_fois(file: &mut VecDeque<Annonce>, annonce: Annonce) {
+    if !file.contains(&annonce) {
+        ranger(file, annonce);
+    }
 }
 
 pub fn sonner(texte: &str) {
@@ -329,6 +336,17 @@ mod tests {
         assert_eq!(reconnaitre("Réprimander"), Some(("reprimander", "reprimande")));
         assert_eq!((reconnaitre("Bêtise"), reconnaitre("voler")), (Some((BETISE, "")), None));
         assert!(inconnue(&"é".repeat(99)).chars().count() <= LONGUEUR_MAX && inconnue("").starts_with("Je sais"));
+    }
+
+    #[test]
+    fn la_meme_phrase_n_attend_qu_une_fois() {
+        let mut file = VecDeque::new();
+        for texte in ["Audit fini", "Audit fini", "Autre chose", "Audit fini"] {
+            let quand = Quand::Aussitot;
+            let annonce = Annonce { texte: texte.into(), action: None, quand, sonne: false, message: None };
+            ranger_une_fois(&mut file, annonce);
+        }
+        assert_eq!(file.iter().map(|a| a.texte.as_str()).collect::<Vec<_>>(), ["Audit fini", "Autre chose"]);
     }
 
     #[test]

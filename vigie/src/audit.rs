@@ -578,6 +578,8 @@ pub fn montrer(app: &AppHandle) {
     tauri::async_runtime::spawn(async move {
         if let Some(f) = app.get_webview_window(FENETRE) {
             let _ = f.unminimize().and_then(|()| f.set_focus());
+            // Sinon, on relirait l'audit d'hier sans le savoir. Sans effet si un audit est en cours
+            let _ = f.eval("document.getElementById('refaire').click()");
             return;
         }
         let fenetre = WebviewWindowBuilder::new(&app, FENETRE, WebviewUrl::App("audit.html".into()))
@@ -1056,6 +1058,12 @@ pub(crate) mod tests {
             assert_eq!(adresse(id, temp), None, "{id}");
         }
         assert_eq!(adresse("temporaire", || None), None);
+        // Aucun bouton « Ouvrir » qui n'ouvrirait rien
+        let boutons: Vec<_> = tout_va_mal().iter().filter(|c| c.ouvrir).map(|c| c.id).collect();
+        assert!(!boutons.is_empty());
+        for id in boutons {
+            assert!(adresse(id, temp).is_some(), "{id}");
+        }
     }
 
     #[test]

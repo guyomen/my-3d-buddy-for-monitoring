@@ -291,12 +291,12 @@ fn demarrage() -> Option<Vec<String>> {
 
 const ECONOMIE: &str = "a1841308-3541-4fab-bc81-f71556f20b4a";
 const ECONOMIE_EN_PLUS: &str = "961cc777-2547-4f9d-8174-7d86181b8a7a";
-const HAUTE_PERFORMANCE: &str = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c";
+const NORMALE: &str = "381b4222-f694-41f0-9685-ff5bb260df2e";
 
 /// `economiseur` : l'économiseur d'énergie est allumé.
 fn economie(plan: &str, en_plus: Option<&str>, economiseur: bool) -> Economie {
-    // En haute performance, Windows ne tient pas compte de ce réglage, qui peut rester d'avant
-    let en_plus = en_plus.filter(|_| !plan.eq_ignore_ascii_case(HAUTE_PERFORMANCE));
+    // Ce réglage n'existe qu'en « Utilisation normale » ; ailleurs, sa valeur peut rester d'avant
+    let en_plus = en_plus.filter(|_| plan.eq_ignore_ascii_case(NORMALE));
     if plan.eq_ignore_ascii_case(ECONOMIE) {
         Economie::Plan
     } else if economiseur || en_plus.is_some_and(|m| m.eq_ignore_ascii_case(ECONOMIE_EN_PLUS)) {
@@ -470,8 +470,10 @@ fn choisir_carte(
     la.max_by_key(|(_, memoire, _)| *memoire).map(|(nom, _, cle)| (nom, cle))
 }
 
+/// Avec un processeur ARM, la carte graphique n'est pas en PCI mais en ACPI.
 fn est_une_carte(materiel: &str) -> bool {
-    materiel.to_uppercase().starts_with("PCI\\")
+    let materiel = materiel.to_uppercase();
+    ["PCI\\", "ACPI\\"].iter().any(|bus| materiel.starts_with(bus))
 }
 
 fn pilote(adaptateurs: &[DISPLAY_DEVICEW]) -> Option<Pilote> {
