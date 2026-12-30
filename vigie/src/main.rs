@@ -12,6 +12,8 @@ mod danses;
 mod ecran;
 mod etat;
 mod fenetres;
+#[allow(dead_code)] // rien ne l'appelle avant la fenêtre et les réglages de l'IA
+mod ia;
 mod inventaire;
 mod led;
 mod maj;
