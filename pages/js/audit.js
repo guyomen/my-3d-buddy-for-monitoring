@@ -7,6 +7,7 @@ const demander = (commande, details) => window.__TAURI__.core.invoke(commande, d
 const GRAVITES = { a_faire: "À faire", a_verifier: "À vérifier", correct: "Correct", illisible: "Pas lu" };
 const aVoir = (c) => c.gravite === "a_faire" || c.gravite === "a_verifier";
 const pluriel = (n, un, plusieurs) => `${n} ${n > 1 ? plusieurs : un}`;
+let aExpliquer = false; // des points à voir, que l'IA n'a pas encore expliqués
 let occupe = false, cartes = new Map(); // la carte de chaque constat à voir, pour y poser son explication
 
 const dire = (e) => { $("erreur").textContent = String(e); };
@@ -64,19 +65,25 @@ function bloquer(oui) {
   }
 }
 
+// Redemandé à chaque audit et à chaque retour sur la fenêtre : on a pu choisir un modèle entre-temps
+async function proposerIA() {
+  const choisie = await demander("ia_choisie");
+  $("expliquer").hidden = !(aExpliquer && choisie);
+}
+
 async function auditer() {
   if (occupe) return;
   bloquer(true);
   dire("");
   $("ia").textContent = "";
+  aExpliquer = false;
   $("expliquer").hidden = $("synthese").hidden = true;
   $("etat").textContent = "Je regarde partout…";
   $("constats").replaceChildren();
   $("reste").hidden = true;
   try {
-    const voir = afficher(await demander("faire_audit"));
-    // Redemandé à chaque fois : le réglage a pu changer
-    $("expliquer").hidden = !(voir && await demander("ia_choisie"));
+    aExpliquer = afficher(await demander("faire_audit")) > 0;
+    await proposerIA();
   } catch (e) {
     $("etat").textContent = "";
     dire(e);
@@ -96,6 +103,7 @@ async function expliquer() {
       : "L'IA a fini : remontez pour la lire.";
     // Le bouton va disparaître : le clavier garderait le doigt dans le vide
     if (!rien && document.activeElement === $("expliquer")) $("refaire").focus();
+    aExpliquer = rien;
     $("expliquer").hidden = !rien;
     if (synthese !== null) {
       $("synthese").replaceChildren(ecritParIA(synthese));
@@ -111,4 +119,5 @@ async function expliquer() {
 
 $("refaire").addEventListener("click", auditer);
 $("expliquer").addEventListener("click", expliquer);
+window.addEventListener("focus", () => proposerIA().catch(() => {}));
 auditer();

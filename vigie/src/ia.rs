@@ -195,7 +195,9 @@ pub fn quitter() {
 /// Par son numéro, jamais par son nom : un Ollama ouvert par l'utilisateur ne nous regarde pas. Ses enfants tiennent le
 /// modèle sur la carte graphique.
 fn arreter_avec_ses_enfants(lance: &Mutex<Option<u32>>) {
-    let Some(numero) = *commun::ouvrir(lance) else { return };
+    // Le verrou est gardé jusqu'au bout : la garde ne peut pas rendre ce numéro à Windows entre-temps
+    let lance = commun::ouvrir(lance);
+    let Some(numero) = *lance else { return };
     let mut commande = Command::new("taskkill");
     commande.args(["/PID", &numero.to_string(), "/T", "/F"]).creation_flags(SANS_FENETRE);
     let _ = commande.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();

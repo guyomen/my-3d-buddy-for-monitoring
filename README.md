@@ -299,6 +299,7 @@ L'application est dans `vigie/` : du Rust, et [Tauri](https://v2.tauri.app/) pou
 - `capteurs.rs` lit LibreHardwareMonitor, `etat.rs` compare aux seuils et en déduit l'humeur, `phrases.rs` choisit ce qu'elle
   dit (des phrases écrites d'avance, sans IA), `moniteur.rs` répète tout ça toutes les 2 secondes.
 - `audit.rs` juge le PC avec des règles, d'après ce que lit `inventaire.rs` et ce que la surveillance sait. Sa page : `audit.html`.
+- `ia.rs` parle à Ollama, et contrôle ce qu'il écrit avant de le montrer.
 - `led.rs` choisit la couleur de la LED et ne l'envoie que si elle change, ou pour la prolonger : la station l'éteint après
   10 secondes sans nouvelles.
 - `annonces.rs` : la file de ce qu'elle a à dire ou à jouer, et `--action`. S'en servent `minuteur.rs`, `bilan.rs` (les

@@ -623,11 +623,15 @@ pub async fn faire_audit(vue: State<'_, Vue>) -> Result<Vec<Constat>, String> {
 /// La page le redemande à chaque audit : le réglage a pu changer.
 #[tauri::command]
 pub fn ia_choisie(vue: State<'_, Vue>) -> bool {
-    !vue.cfg().ia.modele.is_empty()
+    !vue.cfg().ia.modele.trim().is_empty()
 }
 
 #[tauri::command]
 pub async fn expliquer_audit(vue: State<'_, Vue>) -> Result<ia::Avis, String> {
+    // Éteinte depuis l'audit : inutile de lancer Ollama
+    if !ia_choisie(vue.clone()) {
+        return Err("Choisissez d'abord un modèle dans les réglages, à « IA ».".into());
+    }
     let Some(tour) = Tour::prendre(&EXPLICATION) else {
         return Err("L'IA écrit déjà une explication. Attendez qu'elle ait fini, puis réessayez.".into());
     };

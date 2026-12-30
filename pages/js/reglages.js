@@ -41,9 +41,11 @@ function champs(valeurs) {
 function proposer(modeles, voulu = $("ia-modele").value) {
   const liste = $("ia-modele");
   const absents = new Set([liste.defaultValue, voulu].filter((nom) => nom && !modeles.some((m) => m.nom === nom)));
-  liste.replaceChildren(el("option", { value: "", texte: "Aucune" }),
-    ...[...absents].map((nom) => el("option", { value: nom, texte: nom })),
-    ...modeles.map((m) => el("option", { value: m.nom, texte: `${m.nom} (${go(m.go)})` })));
+  const choix = [["", "Aucune"], ...[...absents].map((nom) => [nom, nom]), ...modeles.map((m) => [m.nom, `${m.nom} (${go(m.go)})`])];
+  // Inchangée, on n'y touche pas : elle se refermerait sous la souris
+  if (choix.join("\n") !== [...liste.options].map((o) => [o.value, o.textContent]).join("\n")) {
+    liste.replaceChildren(...choix.map(([value, texte]) => el("option", { value, texte })));
+  }
   liste.value = voulu;
 }
 
@@ -62,7 +64,7 @@ function remplir(valeurs, lues) {
       // Une liste ne peut prendre qu'une valeur qu'elle propose
       if (champ.id === "ia-modele") proposer(presents, cle);
       else champ[actuelle] = cle;
-    }
+    } else if (champ.id === "ia-modele") proposer(presents); // le nouveau modèle du fichier, sans perdre la saisie
   }
 }
 
