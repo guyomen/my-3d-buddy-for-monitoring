@@ -2,14 +2,14 @@ Un petit personnage flotte sur votre bureau et surveille le PC : températures, 
 
 ### Nouveau
 
-**Les modèles 3D (`.vrm`) jouent les danses de MikuMikuDance, avec leur musique.** Clic droit, *Danse*, *Ajouter une danse…* :
+**Elle fait l'audit de votre PC.** Clic droit, *Faire un audit…* : en quelques secondes, elle regarde les températures, la mémoire, les disques, les fichiers temporaires, les programmes au démarrage et quelques réglages de Windows.
 
-- Choisissez un fichier `.vmd`, puis sa chanson si vous l'avez (`.mp3`, `.wav`, `.ogg`, `.m4a` ou `.flac`).
-- La danse et la musique restent ensemble du début à la fin. Si votre version de la chanson ne part pas au bon moment : *Caler la musique*. C'est retenu pour chaque danse.
-- La bouche suit les paroles, si la danse les contient.
-- Rien ne se lance tout seul, et un jeu en plein écran arrête la musique.
+- Pour chaque point à revoir : pourquoi, quoi faire, et ce qu'on risque. Souvent, un bouton *Ouvrir* mène au bon écran.
+- Elle ne change et n'efface rien elle-même.
 
-Aucune danse n'est fournie : [où en trouver](https://github.com/guyomen/my-3d-buddy-for-monitoring#les-danses).
+**Une IA peut l'expliquer avec des mots simples**, si vous le voulez. Elle tourne sur votre PC avec Ollama, qu'il faut installer à part, et demande une bonne carte graphique : [comment faire](https://github.com/guyomen/my-3d-buddy-for-monitoring#faire-un-audit). Sans elle, l'audit marche très bien.
+
+L'audit reste sur votre PC, avec ou sans l'IA.
 
 ### Installer
 
@@ -26,6 +26,7 @@ Pour mettre à jour, installez la nouvelle version par-dessus : vos réglages, v
 - **Vos propres danses** : ajoutez un fichier `.vmd` et sa musique, votre modèle 3D les joue.
 - **Des humeurs** : la sieste quand il ne se passe rien, la panique quand c'est grave.
 - **Les jauges et les courbes** : un clic sur le personnage. Quand la mémoire se remplit, il dit quels programmes la prennent.
+- **Un audit du PC**, à la demande : ce qui mérite d'être vu, et quoi faire.
 - **Une page pour le téléphone**, sur le wifi de la maison : voir le PC, et lui laisser un message que la vigie dira.
 - **Une vraie LED**, pour les bricoleurs, qui suit la température du PC.
 

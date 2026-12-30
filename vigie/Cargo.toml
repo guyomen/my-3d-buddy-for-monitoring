@@ -1,6 +1,6 @@
 [package]
 name = "vigie"
-version = "1.7.0"
+version = "1.8.0"
 edition = "2024"
 description = "Un petit personnage flottant qui surveille le PC"
 license = "MIT"
