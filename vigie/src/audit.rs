@@ -12,6 +12,10 @@ const DEMARRAGE: usize = 8; // programmes au démarrage avant d'en parler
 const PILOTE: i64 = 365; // jours
 const ALLUME: f64 = 14.0; // jours sans redémarrer
 const BULLE: usize = 200; // caractères
+const CITE: f64 = 0.1; // Go : en dessous, un dossier temporaire ne vaut pas la peine d'être nommé
+const ISOLES: f64 = 1.0; // Go de fichiers hors de tout dossier avant de le dire
+/// Ils sont dans la liste des programmes, mais on ne les ferme pas.
+const DE_WINDOWS: [&str; 2] = ["Windows", "Antivirus de Windows"];
 
 pub struct Barrette {
     /// Code SMBIOS : 26 = DDR4, 34 = DDR5.
@@ -22,6 +26,8 @@ pub struct Barrette {
 
 pub struct Ecran {
     pub nom: String,
+    pub largeur: u32,
+    pub hauteur: u32,
     pub hz: u32,
     pub hz_max: u32,
 }
@@ -36,13 +42,24 @@ pub struct Temporaire {
     /// Une partie n'a pas pu être comptée : `go` est un minimum.
     pub incomplet: bool,
     pub plus_gros: Vec<(String, f64)>,
+    /// Les fichiers posés directement dans le dossier temporaire, en Go.
+    pub isoles: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Economie {
+    Non,
+    /// Le mode de gestion « Économies d'énergie ».
+    Plan,
+    /// Le mode d'alimentation des Paramètres, ou l'économiseur d'énergie.
+    Mode,
 }
 
 /// Ce que Windows dit du PC. `None` ou une liste vide : pas pu lire.
 #[derive(Default)]
 pub struct Inventaire {
     pub demarrage: Option<Vec<String>>,
-    pub econome: Option<bool>,
+    pub econome: Option<Economie>,
     pub portable: bool,
     pub barrettes: Vec<Barrette>,
     pub ecrans: Vec<Ecran>,
@@ -158,7 +175,7 @@ fn temperature(r: &Releves, id: &'static str, piece: &str, sondes: &[(&str, &str
     let minutes = r.minutes.round().max(1.0);
     let duree =
         if minutes < 2.0 { "cette dernière minute".into() } else { format!("ces {minutes} dernières minutes") };
-    let mesure = format!("Au plus {} °C{precision} {duree}.", nombre(v));
+    let mesure = format!("Jusqu'à {} °C{precision} {duree}, sans compter les pointes de quelques secondes.", nombre(v));
     match gravite(n) {
         Some(g) => a_voir(id, g, mesure, c),
         None => correct(id, &format!("Température {piece}"), mesure),
@@ -193,15 +210,25 @@ fn temperatures(r: &Releves) -> [Constat; 3] {
 }
 
 /// La surveillance a déjà jugé : elle sait si Windows peut encore agrandir son fichier d'échange.
-fn memoire_vive(r: &Releves, id: &'static str, nom: &str, c: Conseil) -> Constat {
+fn memoire_vive(r: &Releves, id: &'static str, nom: &str, mut c: Conseil) -> Constat {
     let Some(charge) = r.instantane.mesures.get(id).copied().flatten() else {
         return illisible(id, nom, &format!("la {}", nom.to_lowercase()));
     };
     let mut mesure = format!("Utilisée à {} %.", nombre(charge));
     let n = r.instantane.etat.problemes.iter().find(|p| p.mesure == id).map_or(0, |p| p.niveau);
     let Some(g) = gravite(n) else { return correct(id, nom, mesure) };
-    if let Some(qui) = memoire::gourmands(&r.instantane.programmes, id) {
-        mesure += &format!(" Les plus gourmands : {qui}.");
+    let tous = r.instantane.programmes.iter();
+    let fermables: Vec<_> = tous.filter(|p| !DE_WINDOWS.contains(&p.nom.as_str())).cloned().collect();
+    match memoire::gourmands(&fermables, id) {
+        Some(qui) => mesure += &format!(" Les plus gourmands : {qui}."),
+        None => {
+            c.action = "Fermez les programmes et les onglets dont vous ne vous servez pas.";
+            c.risque = "Enregistrez votre travail avant.";
+        }
+    }
+    // Au premier niveau, rien ne se ferme encore
+    if id == "memoire_virtuelle" && n == 1 {
+        c.pourquoi = "Windows compense avec le disque, qui est bien plus lent.";
     }
     a_voir(id, g, mesure, c)
 }
@@ -247,7 +274,7 @@ fn disque(r: &Releves) -> Constat {
             mesure,
             Conseil {
                 titre: "Un disque est presque plein",
-                pourquoi: "Sans place, Windows ralentit et les mises à jour échouent.",
+                pourquoi: "Sans place, le PC ralentit et les enregistrements échouent.",
                 action: "Supprimez ou déplacez ce qui ne vous sert plus. Windows peut aussi faire le ménage.",
                 risque: "Vérifiez ce que vous supprimez : on ne le récupère pas toujours.",
                 ouvrir: true,
@@ -264,13 +291,21 @@ fn temporaire(t: Option<&Temporaire>) -> Constat {
     let g = match t.go {
         go if go >= TEMPORAIRE[1] => Gravite::AFaire,
         go if go >= TEMPORAIRE[0] => Gravite::AVerifier,
+        // Ce qui manque au compte peut dépasser le seuil : on ne peut pas dire que tout va bien
+        go if t.incomplet => {
+            let mesure = format!("Au moins {} Go, mais je n'ai pas pu tout compter.", nombre(go));
+            return Constat { gravite: Gravite::Illisible, ..correct("temporaire", NOM, mesure) };
+        }
         _ => return correct("temporaire", NOM, mesure),
     };
-    let mut gros: Vec<_> = t.plus_gros.iter().collect();
+    let mut gros: Vec<_> = t.plus_gros.iter().filter(|g| g.1 >= CITE).collect();
     gros.sort_by(|a, b| b.1.total_cmp(&a.1));
     let noms: Vec<_> = gros.iter().take(3).map(|(n, go)| format!("{n} ({} Go)", nombre(*go))).collect();
     if !noms.is_empty() {
         mesure += &format!(" Les plus gros dossiers : {}.", noms.join(", "));
+    }
+    if t.isoles >= ISOLES {
+        mesure += &format!(" Il y a aussi des fichiers isolés ({} Go).", nombre(t.isoles));
     }
     a_voir(
         "temporaire",
@@ -315,25 +350,30 @@ fn demarrage(programmes: Option<&[String]>) -> Constat {
     )
 }
 
-fn alimentation(econome: Option<bool>, portable: bool) -> Constat {
+fn alimentation(econome: Option<Economie>, portable: bool) -> Constat {
     const NOM: &str = "Mode d'alimentation";
     let Some(econome) = econome else { return illisible("alimentation", NOM, "le mode d'alimentation") };
-    if !econome {
-        return correct("alimentation", NOM, "Le PC n'est pas en mode économie d'énergie.".into());
-    }
+    // Deux réglages différents de Windows, donc deux endroits à ouvrir
+    let (id, action) = match econome {
+        Economie::Non => {
+            return correct("alimentation", NOM, "Le PC n'est pas en mode économie d'énergie.".into());
+        }
+        Economie::Plan => ("alimentation", "Choisissez « Utilisation normale » dans les Options d'alimentation."),
+        Economie::Mode => ("mode_alimentation", "Choisissez le mode « Équilibré » et coupez l'économiseur d'énergie."),
+    };
     let mesure = "Le PC est en mode économie d'énergie.".into();
     if portable {
         // Sur batterie, c'est un choix sensé
         return correct("alimentation", NOM, mesure);
     }
     a_voir(
-        "alimentation",
+        id,
         Gravite::AVerifier,
         mesure,
         Conseil {
             titre: "Le PC est bridé pour économiser l'énergie",
             pourquoi: "Ce mode le ralentit, alors qu'il n'a pas de batterie à ménager.",
-            action: "Choisissez le mode « Utilisation normale » ou « Performances ».",
+            action,
             risque: "Aucun.",
             ouvrir: true,
         },
@@ -351,9 +391,11 @@ fn vitesse_perdue(b: &Barrette) -> Option<u16> {
     promise.filter(|_| bases.contains(&b.reglee))
 }
 
-fn vitesse_ram(barrettes: &[Barrette]) -> Constat {
+fn vitesse_ram(barrettes: &[Barrette], portable: bool) -> Constat {
     const NOM: &str = "Vitesse de la mémoire vive";
-    if let Some((b, promise)) = barrettes.iter().find_map(|b| Some((b, vitesse_perdue(b)?))) {
+    // Un portable n'a pas de profil à activer dans le BIOS
+    let perdue = barrettes.iter().find_map(|b| Some((b, vitesse_perdue(b)?))).filter(|_| !portable);
+    if let Some((b, promise)) = perdue {
         return a_voir(
             "vitesse_ram",
             Gravite::AVerifier,
@@ -373,14 +415,17 @@ fn vitesse_ram(barrettes: &[Barrette]) -> Constat {
     }
 }
 
-fn ecran(ecrans: &[Ecran]) -> Constat {
+fn ecran(ecrans: &[Ecran], portable: bool) -> Constat {
     const NOM: &str = "Fluidité de l'écran";
     if ecrans.is_empty() {
         return illisible("ecran", NOM, "les réglages de l'écran");
     }
     // Sous 80 % du maximum, et seulement pour un écran rapide : 60 sur 72 ne se voit pas
     let lent = |e: &&Ecran| e.hz_max >= 100 && u64::from(e.hz) * 5 < u64::from(e.hz_max) * 4;
-    let decrire = |e: &Ecran| format!("{} : {} images par seconde sur {} possibles.", e.nom, e.hz, e.hz_max);
+    let decrire = |e: &Ecran| {
+        let Ecran { nom, largeur, hauteur, hz, hz_max } = e;
+        format!("{nom}, {largeur} × {hauteur} : {hz} images par seconde sur {hz_max} possibles.")
+    };
     let lents: Vec<_> = ecrans.iter().filter(lent).map(decrire).collect();
     if lents.is_empty() {
         return correct("ecran", NOM, ecrans.iter().map(decrire).collect::<Vec<_>>().join(" "));
@@ -393,7 +438,11 @@ fn ecran(ecrans: &[Ecran]) -> Constat {
             titre: "L'écran n'est pas réglé au plus fluide",
             pourquoi: "Il peut afficher une image bien plus fluide que maintenant.",
             action: "Choisissez la fréquence la plus haute dans les réglages d'affichage.",
-            risque: "Si l'écran devient noir, attendez : Windows revient tout seul au réglage d'avant.",
+            risque: if portable {
+                "La batterie se vide un peu plus vite."
+            } else {
+                "Si l'écran devient noir, attendez : Windows revient tout seul au réglage d'avant."
+            },
             ouvrir: true,
         },
     )
@@ -402,7 +451,13 @@ fn ecran(ecrans: &[Ecran]) -> Constat {
 fn pilote_gpu(pilote: Option<&Pilote>) -> Constat {
     const NOM: &str = "Pilote de la carte graphique";
     let Some(p) = pilote else { return illisible("pilote_gpu", NOM, "la date du pilote de la carte graphique") };
-    let mesure = format!("{} : pilote daté d'il y a {} jours.", p.nom, p.jours);
+    let age = match (p.jours / 365, p.jours * 12 / 365) {
+        (0, 0) => "moins d'un mois".into(),
+        (0, mois) => format!("{mois} mois"),
+        (1, _) => "1 an".into(),
+        (ans, _) => format!("{ans} ans"),
+    };
+    let mesure = format!("{} : pilote daté d'il y a {age}.", p.nom);
     if p.jours <= PILOTE {
         return correct("pilote_gpu", NOM, mesure);
     }
@@ -413,7 +468,8 @@ fn pilote_gpu(pilote: Option<&Pilote>) -> Constat {
         Conseil {
             titre: "Le pilote de la carte graphique a plus d'un an",
             pourquoi: "Les versions récentes corrigent des bugs et améliorent les jeux.",
-            action: "Téléchargez le dernier sur le site du fabricant de la carte. Évitez les « chercheurs de pilotes ».",
+            action: "Regardez sur le site du fabricant de la carte s'il en existe un plus récent. Évitez les \
+                     « chercheurs de pilotes ».",
             risque: "L'écran peut clignoter pendant l'installation : ne coupez pas le PC.",
             ouvrir: false,
         },
@@ -422,7 +478,14 @@ fn pilote_gpu(pilote: Option<&Pilote>) -> Constat {
 
 fn redemarrage(jours: f64, attendu: bool) -> Constat {
     const NOM: &str = "Redémarrage";
-    let allume = (jours > 0.0).then(|| format!("Allumé depuis {} jours.", nombre(jours)));
+    let allume = (jours > 0.0).then(|| {
+        let duree = match jours.floor() as u64 {
+            0 => "moins d'un jour".into(),
+            1 => "1 jour".into(),
+            n => format!("{n} jours"),
+        };
+        format!("Pas redémarré depuis {duree}.")
+    });
     let mesure = match (attendu, allume) {
         (true, a) => format!("Une mise à jour attend un redémarrage. {}", a.unwrap_or_default()).trim_end().into(),
         (false, Some(a)) if jours < ALLUME => return correct("redemarrage", NOM, a),
@@ -446,7 +509,8 @@ fn redemarrage(jours: f64, attendu: bool) -> Constat {
 /// Trié par gravité ; à gravité égale, l'ordre des règles.
 pub fn examiner(i: &Inventaire, r: &Releves) -> Vec<Constat> {
     let mut constats = vec![];
-    if r.instantane.releve.is_none() && r.pires.values().all(Option::is_none) {
+    // Sans relevé en ce moment, les vieux points ne disent plus rien du PC
+    if r.instantane.releve.is_none() {
         constats.push(illisible("capteurs", "Capteurs du PC", "les capteurs (températures, mémoire, disques)"));
     } else {
         constats.extend(temperatures(r));
@@ -457,8 +521,8 @@ pub fn examiner(i: &Inventaire, r: &Releves) -> Vec<Constat> {
         temporaire(i.temporaire.as_ref()),
         demarrage(i.demarrage.as_deref()),
         alimentation(i.econome, i.portable),
-        vitesse_ram(&i.barrettes),
-        ecran(&i.ecrans),
+        vitesse_ram(&i.barrettes, i.portable),
+        ecran(&i.ecrans, i.portable),
         pilote_gpu(i.pilote.as_ref()),
         redemarrage(i.allume_jours, i.redemarrage_attendu),
     ]);
@@ -470,8 +534,8 @@ pub fn examiner(i: &Inventaire, r: &Releves) -> Vec<Constat> {
 pub fn resume(constats: &[Constat]) -> String {
     let mut voir = constats.iter().filter(|c| c.a_voir());
     let texte = match (voir.next(), voir.count()) {
-        (None, _) if constats.iter().any(|c| c.id == "capteurs") => {
-            "Audit fini : je n'ai rien vu, mais je n'ai pas pu lire les capteurs.".into()
+        (None, _) if constats.iter().any(|c| c.gravite == Gravite::Illisible) => {
+            "Audit fini : rien à signaler, mais je n'ai pas pu tout lire.".into()
         }
         (None, _) => "Audit fini : rien à signaler !".into(),
         (Some(c), 0) => format!("Audit fini, une chose à voir : {}.", c.titre),
@@ -484,7 +548,7 @@ pub fn resume(constats: &[Constat]) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::capteurs::{extraire, tests::arbre};
     use crate::config::Config;
@@ -504,12 +568,12 @@ mod tests {
     }
 
     /// Les relevés d'un PC en bonne santé, passés par la vraie boucle de surveillance.
-    fn releves() -> Releves {
+    pub(crate) fn releves() -> Releves {
         let mut m = Moniteur::new(Config::default(), Box::new(Faux));
         for _ in 0..3 {
             m.noter(extraire(&arbre("58,0 °C", "63,2 %")));
         }
-        Releves { instantane: m.vue.instantane(), pires: m.vue.pires(), minutes: 10.0, seuils: Seuils::default() }
+        Releves { instantane: m.vue.instantane(), pires: m.vue.pires().0, minutes: 10.0, seuils: Seuils::default() }
     }
 
     fn pc() -> Inventaire {
@@ -518,15 +582,23 @@ mod tests {
             demarrage: Some(
                 ["Vigie", "SecurityHealth", "RtkAudUService", "AMDNoiseSuppression"].map(Into::into).into(),
             ),
-            econome: Some(false),
+            econome: Some(Economie::Non),
             portable: false,
             barrettes: (0..4).map(|_| barrette()).collect(),
-            ecrans: vec![Ecran { nom: "Écran 1".into(), hz: 60, hz_max: 72 }],
+            ecrans: vec![ecran_a(60, 72)],
             pilote: Some(Pilote { nom: "Radeon RX 6600 XT".into(), jours: 20 }),
             allume_jours: 2.0,
             redemarrage_attendu: false,
-            temporaire: Some(Temporaire { go: 1.0, incomplet: false, plus_gros: vec![] }),
+            temporaire: Some(temp(1.0, false)),
         }
+    }
+
+    fn ecran_a(hz: u32, hz_max: u32) -> Ecran {
+        Ecran { nom: "Écran 1".into(), largeur: 1920, hauteur: 1080, hz, hz_max }
+    }
+
+    fn temp(go: f64, incomplet: bool) -> Temporaire {
+        Temporaire { go, incomplet, plus_gros: vec![], isoles: 0.0 }
     }
 
     fn un(constats: &[Constat], id: &str) -> Constat {
@@ -545,7 +617,7 @@ mod tests {
         r.instantane.releve.as_mut().unwrap().disques[0].espace = Some(82.0);
         let mut i = pc();
         let gros = vec![("claude".into(), 18.0), ("autre".into(), 1.0)];
-        i.temporaire = Some(Temporaire { go: 20.0, incomplet: false, plus_gros: gros });
+        i.temporaire = Some(Temporaire { plus_gros: gros, ..temp(20.0, false) });
         let constats = examiner(&i, &r);
         assert_eq!(constats.len(), 13);
         assert_eq!((constats[0].id, constats[0].gravite), ("temporaire", AFaire));
@@ -573,7 +645,71 @@ mod tests {
         let mut r = releves();
         r.pires.insert("gpu_point_chaud", Some(96.0));
         let c = un(&examiner(&pc(), &r), "temperature_gpu");
-        assert_eq!(c.mesure, "Au plus 96,0 °C à son point le plus chaud ces 10 dernières minutes.");
+        assert_eq!(
+            c.mesure,
+            "Jusqu'à 96,0 °C à son point le plus chaud ces 10 dernières minutes, sans compter les pointes de quelques \
+             secondes."
+        );
+    }
+
+    #[test]
+    fn la_pire_des_deux_sondes_de_la_carte() {
+        let mut r = releves();
+        r.pires.insert("gpu_temperature", Some(81.0));
+        r.pires.insert("gpu_point_chaud", Some(105.0));
+        let c = un(&examiner(&pc(), &r), "temperature_gpu");
+        assert_eq!(c.gravite, AFaire);
+        assert!(c.mesure.starts_with("Jusqu'à 105,0 °C à son point le plus chaud"), "{}", c.mesure);
+    }
+
+    #[test]
+    fn seuils_personnels() {
+        for (mesure, id) in [
+            ("cpu_temperature", "temperature_cpu"),
+            ("gpu_temperature", "temperature_gpu"),
+            ("gpu_point_chaud", "temperature_gpu"),
+            ("disque_temperature", "temperature_disque"),
+            ("disque_espace", "disque"),
+        ] {
+            for (seuils, valeurs) in [
+                (vec![], [(99.0, Correct), (200.0, Correct)]),
+                (vec![40.0], [(39.9, Correct), (99.0, AVerifier)]),
+                (vec![30.0, 50.0], [(49.9, AVerifier), (50.0, AFaire)]),
+            ] {
+                let mut r = releves();
+                let s = &mut r.seuils;
+                *match mesure {
+                    "cpu_temperature" => &mut s.cpu_temperature,
+                    "gpu_temperature" => &mut s.gpu_temperature,
+                    "gpu_point_chaud" => &mut s.gpu_point_chaud,
+                    "disque_temperature" => &mut s.disque_temperature,
+                    _ => &mut s.disque_espace,
+                } = seuils.clone();
+                for (v, attendu) in valeurs {
+                    r.pires = Mesures::from([(mesure, Some(v))]);
+                    r.instantane.releve.as_mut().unwrap().disques[0].espace = Some(v);
+                    assert_eq!(juger(&pc(), &r, id), attendu, "{mesure} {seuils:?} {v}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn des_capteurs_perdus_font_oublier_les_vieux_points() {
+        let mut r = releves();
+        r.instantane.releve = None;
+        assert!(r.pires.values().any(Option::is_some));
+        let constats = examiner(&pc(), &r);
+        assert_eq!(constats.len(), 8);
+        assert_eq!(un(&constats, "capteurs").gravite, Illisible);
+        assert_eq!(resume(&constats), "Audit fini : rien à signaler, mais je n'ai pas pu tout lire.");
+    }
+
+    #[test]
+    fn un_seul_illisible_le_resume_le_dit() {
+        let mut i = pc();
+        i.pilote = None;
+        assert_eq!(resume(&examiner(&i, &releves())), "Audit fini : rien à signaler, mais je n'ai pas pu tout lire.");
     }
 
     #[test]
@@ -585,6 +721,31 @@ mod tests {
             let c = un(&examiner(&pc(), &r), id);
             assert_eq!(c.gravite, attendu);
             assert!(c.mesure.contains("jeu ("), "{}", c.mesure);
+            assert!(c.action.starts_with("Fermez le programme"));
+        }
+    }
+
+    #[test]
+    fn on_ne_propose_pas_de_fermer_windows() {
+        let mut r = releves();
+        r.instantane.etat.problemes = vec![Probleme { mesure: "ram", niveau: 2 }];
+        let de = |nom: &str, ram| Programme { nom: nom.into(), virtuelle: ram, ram, detail: vec![] };
+        r.instantane.programmes = vec![de("Windows", 9.0), de("Antivirus de Windows", 8.0), de("jeu", 3.0)];
+        let c = un(&examiner(&pc(), &r), "ram");
+        assert!(c.mesure.ends_with("Les plus gourmands : jeu (3,0 Go)."), "{}", c.mesure);
+        r.instantane.programmes.pop();
+        let c = un(&examiner(&pc(), &r), "ram");
+        assert!(!c.mesure.contains("gourmands"), "{}", c.mesure);
+        assert_eq!(c.action, "Fermez les programmes et les onglets dont vous ne vous servez pas.");
+    }
+
+    #[test]
+    fn memoire_virtuelle_compensee_par_le_disque() {
+        let mut r = releves();
+        for (niveau, attendu) in [(1, "compense avec le disque"), (2, "peuvent se fermer")] {
+            r.instantane.etat.problemes = vec![Probleme { mesure: "memoire_virtuelle", niveau }];
+            let c = un(&examiner(&pc(), &r), "memoire_virtuelle");
+            assert!(c.pourquoi.contains(attendu), "{niveau} {}", c.pourquoi);
         }
     }
 
@@ -606,10 +767,17 @@ mod tests {
         let r = releves();
         let mut i = pc();
         for (go, attendu) in [(4.9, Correct), (5.0, AVerifier), (9.9, AVerifier), (10.0, AFaire)] {
-            i.temporaire = Some(Temporaire { go, incomplet: true, plus_gros: vec![] });
+            i.temporaire = Some(temp(go, false));
             assert_eq!(juger(&i, &r, "temporaire"), attendu, "{go}");
         }
-        assert!(un(&examiner(&i, &r), "temporaire").mesure.starts_with("Au moins 10,0 Go"));
+        for (go, attendu) in [(4.9, Illisible), (5.0, AVerifier), (10.0, AFaire)] {
+            i.temporaire = Some(temp(go, true));
+            let c = un(&examiner(&i, &r), "temporaire");
+            assert_eq!(c.gravite, attendu, "{go}");
+            assert!(c.mesure.starts_with("Au moins "), "{}", c.mesure);
+        }
+        i.temporaire = Some(temp(4.9, true));
+        assert_eq!(un(&examiner(&i, &r), "temporaire").mesure, "Au moins 4,9 Go, mais je n'ai pas pu tout compter.");
         for (n, attendu) in [(0, Correct), (8, Correct), (9, AVerifier)] {
             i.demarrage = Some((0..n).map(|k| format!("p{k}")).collect());
             assert_eq!(juger(&i, &r, "demarrage"), attendu, "{n}");
@@ -625,18 +793,62 @@ mod tests {
         for (hz, hz_max, attendu) in
             [(60, 72, Correct), (60, 99, Correct), (79, 100, AVerifier), (80, 100, Correct), (60, 144, AVerifier)]
         {
-            i.ecrans = vec![Ecran { nom: "Écran".into(), hz, hz_max }];
+            i.ecrans = vec![ecran_a(hz, hz_max)];
             assert_eq!(juger(&i, &r, "ecran"), attendu, "{hz}/{hz_max}");
+        }
+    }
+
+    #[test]
+    fn ce_qui_est_cite_des_fichiers_temporaires() {
+        let (r, mut i) = (releves(), pc());
+        let gros = vec![("gros".into(), 9.0), ("petit".into(), 0.1), ("miette".into(), 0.09)];
+        for (isoles, cites) in [(0.9, false), (1.0, true)] {
+            i.temporaire = Some(Temporaire { plus_gros: gros.clone(), isoles, ..temp(11.0, false) });
+            let mesure = un(&examiner(&i, &r), "temporaire").mesure;
+            assert!(mesure.contains("petit (0,1 Go)") && !mesure.contains("miette"), "{mesure}");
+            assert_eq!(mesure.contains("fichiers isolés (1,0 Go)"), cites, "{mesure}");
         }
     }
 
     #[test]
     fn economie_d_energie() {
         let (r, mut i) = (releves(), pc());
-        i.econome = Some(true);
-        assert_eq!(juger(&i, &r, "alimentation"), AVerifier);
+        for (economie, id, action) in [
+            (Economie::Plan, "alimentation", "Utilisation normale"),
+            (Economie::Mode, "mode_alimentation", "Équilibré"),
+        ] {
+            (i.econome, i.portable) = (Some(economie), false);
+            let constats = examiner(&i, &r);
+            let c = un(&constats, id);
+            assert_eq!(c.gravite, AVerifier);
+            assert!(c.action.contains(action), "{}", c.action);
+            assert_eq!(constats.iter().filter(|c| c.id.ends_with("alimentation")).count(), 1);
+            i.portable = true;
+            assert_eq!(juger(&i, &r, "alimentation"), Correct);
+        }
+    }
+
+    #[test]
+    fn des_textes_clairs() {
+        let (r, mut i) = (releves(), pc());
+        for (jours, attendu) in [(0.2, "moins d'un jour"), (1.9, "1 jour"), (13.9, "13 jours")] {
+            i.allume_jours = jours;
+            assert_eq!(un(&examiner(&i, &r), "redemarrage").mesure, format!("Pas redémarré depuis {attendu}."));
+        }
+        for (jours, attendu) in
+            [(20, "moins d'un mois"), (31, "1 mois"), (364, "11 mois"), (365, "1 an"), (900, "2 ans")]
+        {
+            i.pilote = Some(Pilote { nom: "carte".into(), jours });
+            let mesure = un(&examiner(&i, &r), "pilote_gpu").mesure;
+            assert_eq!(mesure, format!("carte : pilote daté d'il y a {attendu}."));
+        }
+        assert!(un(&examiner(&i, &r), "pilote_gpu").action.contains("s'il en existe un plus récent"));
+        i.ecrans = vec![ecran_a(60, 144)];
+        let c = un(&examiner(&i, &r), "ecran");
+        assert!(c.mesure.starts_with("Écran 1, 1920 × 1080 : 60 images"), "{}", c.mesure);
+        assert!(c.risque.contains("devient noir"));
         i.portable = true;
-        assert_eq!(juger(&i, &r, "alimentation"), Correct);
+        assert_eq!(un(&examiner(&i, &r), "ecran").risque, "La batterie se vide un peu plus vite.");
     }
 
     #[test]
@@ -656,6 +868,9 @@ mod tests {
             i.barrettes = vec![Barrette { genre, reglee, reference: reference.into() }];
             assert_eq!(juger(&i, &r, "vitesse_ram"), attendu, "{genre} {reglee} {reference}");
         }
+        i.barrettes = vec![Barrette { genre: 26, reglee: 2133, reference: "X-3200".into() }];
+        i.portable = true;
+        assert_eq!(juger(&i, &r, "vitesse_ram"), Correct);
     }
 
     #[test]
@@ -667,7 +882,7 @@ mod tests {
         assert_eq!(constats.len(), 8);
         assert_eq!(constats[0].id, "capteurs");
         assert!(constats.iter().all(|c| c.gravite == Illisible && c.mesure.starts_with("Je n'ai pas pu lire")));
-        assert!(resume(&constats).contains("pas pu lire les capteurs"));
+        assert_eq!(resume(&constats), "Audit fini : rien à signaler, mais je n'ai pas pu tout lire.");
     }
 
     #[test]
@@ -688,12 +903,12 @@ mod tests {
         r.instantane.releve.as_mut().unwrap().disques[0].espace = Some(99.0);
         let i = Inventaire {
             demarrage: Some((0..20).map(|k| format!("p{k}")).collect()),
-            econome: Some(true),
+            econome: Some(Economie::Plan),
             barrettes: vec![Barrette { genre: 26, reglee: 2133, reference: "X-3200".into() }],
-            ecrans: vec![Ecran { nom: "Écran".into(), hz: 60, hz_max: 144 }],
+            ecrans: vec![ecran_a(60, 144)],
             pilote: Some(Pilote { nom: "carte".into(), jours: 900 }),
             allume_jours: 40.0,
-            temporaire: Some(Temporaire { go: 30.0, incomplet: false, plus_gros: vec![] }),
+            temporaire: Some(temp(30.0, false)),
             ..Default::default()
         };
         examiner(&i, &r)

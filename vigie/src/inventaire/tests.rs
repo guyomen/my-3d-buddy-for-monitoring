@@ -1,4 +1,5 @@
 use super::*;
+use crate::audit::{examiner, resume, tests::releves};
 use std::fs;
 
 /// Une structure SMBIOS : son genre, son corps (après les 4 octets d'en-tête) et ses textes.
@@ -97,11 +98,75 @@ fn les_dates_de_pilote() {
 
 #[test]
 fn le_mode_econome() {
-    assert!(est_econome(ECONOMIE, None));
-    assert!(est_econome(&ECONOMIE.to_uppercase(), None));
-    assert!(est_econome("autre", Some(ECONOMIE_EN_PLUS)));
-    assert!(!est_econome("autre", None));
-    assert!(!est_econome("autre", Some("00000000-0000-0000-0000-000000000000")));
+    use Economie::{Mode, Non, Plan};
+    assert_eq!(economie(ECONOMIE, None, false), Plan);
+    assert_eq!(economie(&ECONOMIE.to_uppercase(), Some(ECONOMIE_EN_PLUS), true), Plan);
+    assert_eq!(economie("autre", Some(ECONOMIE_EN_PLUS), false), Mode);
+    assert_eq!(economie("autre", None, true), Mode);
+    assert_eq!(economie("autre", None, false), Non);
+    assert_eq!(economie("autre", Some("00000000-0000-0000-0000-000000000000"), false), Non);
+}
+
+#[test]
+fn la_batterie() {
+    assert!([0, 1, 2, 4, 8, 9].into_iter().all(batterie));
+    assert!(!batterie(128) && !batterie(255));
+}
+
+#[test]
+fn les_modes_d_ecran_d_une_autre_definition() {
+    let modes = [(1920, 1080, 75), (1280, 720, 240), (1920, 1200, 165), (1920, 1080, 60)];
+    assert_eq!(frequence_max((1920, 1080, 60), modes.into_iter()), 75);
+    assert_eq!(frequence_max((800, 600, 60), modes.into_iter()), 60);
+}
+
+#[test]
+fn le_choix_de_la_carte() {
+    let carte = |nom: &str, memoire, cle: &str| (nom.to_string(), memoire, cle.to_string());
+    let cartes = [carte("Retirée", 16, "0000"), carte("Intégrée", 0, "0001"), carte("Dédiée", 8, "0002")];
+    let choisir = |presentes: &[&str]| {
+        let presentes: Vec<_> = presentes.iter().map(|p| p.to_string()).collect();
+        choisir_carte(cartes.clone().into_iter(), &presentes).map(|c| c.1)
+    };
+    assert_eq!(choisir(&["Intégrée", "Dédiée", "Dédiée"]).unwrap(), "0002");
+    assert_eq!(choisir(&["Intégrée"]).unwrap(), "0001");
+    assert_eq!(choisir(&["Inconnue"]), None);
+}
+
+#[test]
+fn les_applications_du_store() {
+    let taches = [
+        ("Editeur.Active_abc".to_string(), vec![0, 2]),
+        ("Editeur.Imposee_abc".to_string(), vec![4]),
+        ("Editeur.Coupee_abc".to_string(), vec![0, 1, 3]),
+        ("Editeur.Partie_abc".to_string(), vec![2]),
+    ];
+    let paquets = [
+        "Editeur.Active_1.0_x64__abc",
+        "Editeur.Active_1.0_neutral_split.language-fr_abc",
+        "Editeur.Imposee_2.0_x64__abc",
+        "Editeur.Coupee_1.0_x64__abc",
+        "Editeur.Partie_1.0_x64__autre",
+        "Editeur.PartieAussi_1.0_x64__abc",
+    ]
+    .map(String::from);
+    let nom = |p: &str| match p {
+        "Editeur.Active_1.0_x64__abc" => Some("ms-resource:Nom".into()),
+        "Editeur.Active_1.0_neutral_split.language-fr_abc" => Some("Mon appli".into()),
+        _ => Some("@{ressource}".into()),
+    };
+    assert_eq!(applications(&taches, &paquets, nom), ["Mon appli", "Imposee"]);
+    assert_eq!(applications(&taches, &paquets, |_| None), ["Active", "Imposee"]);
+}
+
+#[test]
+fn le_dossier_temporaire_en_a_l_air() {
+    for oui in [r"C:\a\AppData\Local\Temp", r"D:\TMP\", r"C:\temp\session"] {
+        assert!(est_temporaire(Path::new(oui)), "{oui}");
+    }
+    for non in [r"C:\a\Documents", r"C:\Temporaire", r"D:\", ""] {
+        assert!(!est_temporaire(Path::new(non)), "{non}");
+    }
 }
 
 #[test]
@@ -110,8 +175,9 @@ fn le_demarrage() {
     assert!(!actif(Some(&[3, 0])) && !actif(Some(&[1])));
     let noms = |l: &[&str]| Some(l.iter().map(|n| n.to_string()).collect::<Vec<_>>());
     assert_eq!(reunir([None, None]), None);
-    assert_eq!(reunir([None, noms(&[])]), noms(&[]));
-    assert_eq!(reunir([noms(&["Un", "Deux"]), None, noms(&["un", "Trois"])]), noms(&["Un", "Deux", "Trois"]));
+    assert_eq!(reunir([None, noms(&[])]), None);
+    assert_eq!(reunir([noms(&["Un", "Deux"]), None, noms(&["un", "Trois"])]), None);
+    assert_eq!(reunir([noms(&["Un", "Deux"]), noms(&[]), noms(&["un", "Trois"])]), noms(&["Un", "Deux", "Trois"]));
     assert_eq!(cle_run(HKEY_CURRENT_USER, "Software\\Vigie\\CleAbsente", "Run"), noms(&[]));
 }
 
@@ -177,6 +243,7 @@ fn un_faux_dossier_temporaire() {
     assert_eq!(mio(t.go), 161);
     let gros: Vec<_> = t.plus_gros.iter().map(|(n, go)| (n.as_str(), mio(*go))).collect();
     assert_eq!(gros, [("gros", 50), ("moyen", 10), ("petit", 1)]);
+    assert_eq!(mio(t.isoles), 100);
     assert!(temporaire(&d.0, Duration::ZERO).unwrap().incomplet);
     assert!(temporaire(&d.0.join("absent"), LIMITE).is_none());
 }
@@ -193,12 +260,21 @@ fn inventaire_reel() {
         println!("barrette : genre {}, {} MHz, « {} »", b.genre, b.reglee, b.reference);
     }
     for e in &i.ecrans {
-        println!("{} : {} Hz, {} au plus", e.nom, e.hz, e.hz_max);
+        println!("{}, {} × {} : {} Hz, {} au plus", e.nom, e.largeur, e.hauteur, e.hz, e.hz_max);
     }
-    println!("pilote : {:?}", i.pilote.map(|p| (p.nom, p.jours)));
+    println!("pilote : {:?}", i.pilote.as_ref().map(|p| (&p.nom, p.jours)));
     println!("allumé : {:.2} jours ; redémarrage attendu : {}", i.allume_jours, i.redemarrage_attendu);
-    match i.temporaire {
-        Some(t) => println!("temporaire : {:.2} Go, incomplet : {}, {:?}", t.go, t.incomplet, t.plus_gros),
+    match &i.temporaire {
+        Some(t) => println!(
+            "temporaire : {:.2} Go, incomplet : {}, {:?}, isolés : {:.2} Go",
+            t.go, t.incomplet, t.plus_gros, t.isoles
+        ),
         None => println!("temporaire : illisible"),
     }
+    println!("--- Constats (relevés de capteurs inventés) ---");
+    let constats = examiner(&i, &releves());
+    for c in &constats {
+        println!("{:?} {} : {} {}", c.gravite, c.id, c.titre, c.mesure);
+    }
+    println!("résumé : {}", resume(&constats));
 }

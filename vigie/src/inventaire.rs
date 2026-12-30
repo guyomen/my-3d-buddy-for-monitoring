@@ -2,7 +2,7 @@
 //! Chacune est isolée : celle qui échoue laisse sa valeur « pas pu lire » et n'arrête pas les autres.
 // Rien ne l'appelle encore hors des tests : la tâche 3 (la fenêtre) retire cette ligne.
 #![allow(dead_code)]
-use crate::audit::{Barrette, Ecran, Inventaire, Pilote, Temporaire};
+use crate::audit::{Barrette, Economie, Ecran, Inventaire, Pilote, Temporaire};
 use std::collections::HashSet;
 use std::io::ErrorKind;
 use std::os::windows::fs::MetadataExt;
@@ -16,8 +16,9 @@ use windows_sys::Win32::Graphics::Gdi::{
 use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
 use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 use windows_sys::Win32::System::Registry::{
-    HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_QUERY_VALUE, REG_ROUTINE_FLAGS, RRF_RT_QWORD, RRF_RT_REG_BINARY,
-    RRF_RT_REG_SZ, RegCloseKey, RegEnumValueW, RegGetValueW, RegOpenKeyExW,
+    HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_ENUMERATE_SUB_KEYS, KEY_QUERY_VALUE, REG_ROUTINE_FLAGS,
+    RRF_RT_QWORD, RRF_RT_REG_BINARY, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegCloseKey, RegEnumKeyExW, RegEnumValueW,
+    RegGetValueW, RegOpenKeyExW,
 };
 use windows_sys::Win32::System::SystemInformation::{GetSystemFirmwareTable, GetTickCount64};
 
@@ -27,16 +28,17 @@ const LIMITE: Duration = Duration::from_secs(20);
 const PLUS_GROS: usize = 3;
 
 pub fn lire() -> Inventaire {
+    let cartes = adaptateurs();
     Inventaire {
         demarrage: demarrage(),
         econome: econome(),
         portable: portable(),
         barrettes: table_smbios().map(|t| barrettes(&t)).unwrap_or_default(),
-        ecrans: ecrans(),
-        pilote: pilote(),
+        ecrans: ecrans(&cartes),
+        pilote: pilote(&cartes),
         allume_jours: allume_jours(),
         redemarrage_attendu: redemarrage_attendu(),
-        temporaire: temporaire(&std::env::temp_dir(), LIMITE),
+        temporaire: dossier_temporaire().and_then(|d| temporaire(&d, LIMITE)),
     }
 }
 
@@ -59,10 +61,38 @@ impl Cle {
         let chemin = large(chemin);
         let mut cle: HKEY = std::ptr::null_mut();
         // SAFETY : le chemin est fini par un zéro et vit pendant l'appel, qui n'écrit que dans `cle`
-        match unsafe { RegOpenKeyExW(racine, chemin.as_ptr(), 0, KEY_QUERY_VALUE, &mut cle) } {
+        match unsafe { RegOpenKeyExW(racine, chemin.as_ptr(), 0, KEY_QUERY_VALUE | KEY_ENUMERATE_SUB_KEYS, &mut cle) } {
             ERROR_SUCCESS => Ok(Cle(cle)),
             erreur => Err(erreur),
         }
+    }
+
+    fn noms_des_sous_cles(&self) -> Option<Vec<String>> {
+        let mut noms = Vec::new();
+        // 255 caractères au plus pour le nom d'une clé, plus le zéro
+        let mut tampon = [0u16; 256];
+        for i in 0.. {
+            let mut longueur = tampon.len() as u32;
+            // SAFETY : la clé est ouverte, la longueur est celle du tampon ; rien d'autre n'est demandé
+            let retour = unsafe {
+                RegEnumKeyExW(
+                    self.0,
+                    i,
+                    tampon.as_mut_ptr(),
+                    &mut longueur,
+                    std::ptr::null(),
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                )
+            };
+            match retour {
+                ERROR_SUCCESS => noms.push(String::from_utf16_lossy(&tampon[..longueur as usize])),
+                ERROR_NO_MORE_ITEMS => break,
+                _ => return None,
+            }
+        }
+        Some(noms)
     }
 
     fn noms_des_valeurs(&self) -> Option<Vec<String>> {
@@ -174,12 +204,71 @@ fn dossier_demarrage(dossier: &Path, garder: impl Fn(&str) -> bool) -> Option<Ve
     Some(noms)
 }
 
-/// Toutes les sources lisibles, sans doublon ; rien seulement si aucune ne l'est.
-fn reunir(sources: impl IntoIterator<Item = Option<Vec<String>>>) -> Option<Vec<String>> {
-    let lues: Vec<_> = sources.into_iter().flatten().collect();
-    if lues.is_empty() {
-        return None;
+const APPLIS: &str = "Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppModel";
+
+/// Les sous-clés d'une clé. Une clé absente n'en a pas ; une clé refusée ne dit rien.
+fn sous_cles(racine: HKEY, chemin: &str) -> Option<Vec<String>> {
+    match Cle::ouvrir(racine, chemin) {
+        Ok(cle) => cle.noms_des_sous_cles(),
+        Err(ERROR_FILE_NOT_FOUND) => Some(vec![]),
+        Err(_) => None,
     }
+}
+
+/// Le nom complet d'un paquet : « nom_version_architecture_ressource_éditeur ». Sa famille : « nom_éditeur ».
+fn est_de_la_famille(paquet: &str, famille: &str) -> bool {
+    famille.rsplit_once('_').is_some_and(|(nom, editeur)| {
+        paquet.starts_with(&format!("{nom}_")) && paquet.ends_with(&format!("_{editeur}"))
+    })
+}
+
+/// Le nom écrit en clair ; sinon (un renvoi vers les ressources du paquet) la fin du nom de la famille.
+fn nom_affiche(famille: &str, noms: impl IntoIterator<Item = String>) -> String {
+    let en_clair = |n: &String| !n.is_empty() && !n.starts_with("ms-resource") && !n.starts_with('@');
+    noms.into_iter().find(en_clair).unwrap_or_else(|| {
+        let nom = famille.rsplit_once('_').map_or(famille, |f| f.0);
+        nom.rsplit('.').next().unwrap_or(nom).into()
+    })
+}
+
+/// Une entrée par famille installée dont une tâche est active (état 2, ou 4 quand une règle l'impose).
+fn applications(
+    taches: &[(String, Vec<u32>)],
+    paquets: &[String],
+    nom_du_paquet: impl Fn(&str) -> Option<String>,
+) -> Vec<String> {
+    let actives = taches.iter().filter(|(_, etats)| etats.iter().any(|e| matches!(e, 2 | 4)));
+    actives
+        .filter_map(|(famille, _)| {
+            let mut installes = paquets.iter().filter(|p| est_de_la_famille(p, famille)).peekable();
+            // Windows garde les réglages d'applications désinstallées
+            installes.peek()?;
+            Some(nom_affiche(famille, installes.filter_map(|p| nom_du_paquet(p))))
+        })
+        .collect()
+}
+
+/// Les applications du Store lancées au démarrage.
+fn applications_du_store() -> Option<Vec<String>> {
+    let donnees = format!("{APPLIS}\\SystemAppData");
+    let mut taches = Vec::new();
+    for famille in sous_cles(HKEY_CURRENT_USER, &donnees)? {
+        let cle = format!("{donnees}\\{famille}");
+        let etat = |tache: String| {
+            let octets = valeur(HKEY_CURRENT_USER, &format!("{cle}\\{tache}"), "State", RRF_RT_REG_DWORD)?;
+            Some(u32::from_le_bytes(octets.try_into().ok()?))
+        };
+        let etats = sous_cles(HKEY_CURRENT_USER, &cle)?.into_iter().filter_map(etat).collect();
+        taches.push((famille, etats));
+    }
+    let depot = format!("{APPLIS}\\Repository\\Packages");
+    let paquets = sous_cles(HKEY_CURRENT_USER, &depot)?;
+    Some(applications(&taches, &paquets, |p| chaine(HKEY_CURRENT_USER, &format!("{depot}\\{p}"), "DisplayName")))
+}
+
+/// Toutes les sources, sans doublon. Une seule qui manque, et le compte serait faux : rien.
+fn reunir(sources: impl IntoIterator<Item = Option<Vec<String>>>) -> Option<Vec<String>> {
+    let lues = sources.into_iter().collect::<Option<Vec<_>>>()?;
     let mut vus = HashSet::new();
     Some(lues.into_iter().flatten().filter(|n| vus.insert(n.to_lowercase())).collect())
 }
@@ -196,6 +285,7 @@ fn demarrage() -> Option<Vec<String>> {
         cle_run(HKEY_LOCAL_MACHINE, RUN_32, "Run32"),
         dossier("APPDATA", HKEY_CURRENT_USER),
         dossier("ProgramData", HKEY_LOCAL_MACHINE),
+        applications_du_store(),
     ])
 }
 
@@ -204,22 +294,37 @@ fn demarrage() -> Option<Vec<String>> {
 const ECONOMIE: &str = "a1841308-3541-4fab-bc81-f71556f20b4a";
 const ECONOMIE_EN_PLUS: &str = "961cc777-2547-4f9d-8174-7d86181b8a7a";
 
-fn est_econome(mode: &str, en_plus: Option<&str>) -> bool {
-    mode.eq_ignore_ascii_case(ECONOMIE) || en_plus.is_some_and(|m| m.eq_ignore_ascii_case(ECONOMIE_EN_PLUS))
+/// `economiseur` : l'économiseur d'énergie est allumé.
+fn economie(plan: &str, en_plus: Option<&str>, economiseur: bool) -> Economie {
+    if plan.eq_ignore_ascii_case(ECONOMIE) {
+        Economie::Plan
+    } else if economiseur || en_plus.is_some_and(|m| m.eq_ignore_ascii_case(ECONOMIE_EN_PLUS)) {
+        Economie::Mode
+    } else {
+        Economie::Non
+    }
 }
 
-fn econome() -> Option<bool> {
-    let lire = |nom| chaine(HKEY_LOCAL_MACHINE, "SYSTEM\\CurrentControlSet\\Control\\Power\\User\\PowerSchemes", nom);
-    let mode = lire("ActivePowerScheme")?;
-    Some(est_econome(&mode, lire("ActiveOverlayAcPowerScheme").as_deref()))
-}
-
-/// Une batterie : 128 veut dire « aucune », 255 « inconnu ».
-fn portable() -> bool {
+fn courant() -> Option<SYSTEM_POWER_STATUS> {
     let mut etat = SYSTEM_POWER_STATUS::default();
     // SAFETY : Windows ne fait que remplir la structure, qui vit pendant l'appel
-    let lu = unsafe { GetSystemPowerStatus(&mut etat) } != 0;
-    lu && !matches!(etat.BatteryFlag, 128 | 255)
+    (unsafe { GetSystemPowerStatus(&mut etat) } != 0).then_some(etat)
+}
+
+fn econome() -> Option<Economie> {
+    let lire = |nom| chaine(HKEY_LOCAL_MACHINE, "SYSTEM\\CurrentControlSet\\Control\\Power\\User\\PowerSchemes", nom);
+    let plan = lire("ActivePowerScheme")?;
+    let economiseur = courant().is_some_and(|c| c.SystemStatusFlag == 1);
+    Some(economie(&plan, lire("ActiveOverlayAcPowerScheme").as_deref(), economiseur))
+}
+
+/// `BatteryFlag` : 128 veut dire « aucune batterie », 255 « inconnu ».
+fn batterie(drapeau: u8) -> bool {
+    !matches!(drapeau, 128 | 255)
+}
+
+fn portable() -> bool {
+    courant().is_some_and(|c| batterie(c.BatteryFlag))
 }
 
 // --- La mémoire vive ---
@@ -283,7 +388,8 @@ fn mode(appareil: &[u16; 32], i: u32) -> Option<DEVMODEW> {
     (unsafe { EnumDisplaySettingsW(appareil.as_ptr(), i, &mut mode) } != 0).then_some(mode)
 }
 
-fn ecrans() -> Vec<Ecran> {
+/// Les sorties de toutes les cartes graphiques, avec ou sans écran.
+fn adaptateurs() -> Vec<DISPLAY_DEVICEW> {
     let mut liste = Vec::new();
     for i in 0.. {
         let mut appareil = DISPLAY_DEVICEW { cb: size_of::<DISPLAY_DEVICEW>() as u32, ..Default::default() };
@@ -291,6 +397,20 @@ fn ecrans() -> Vec<Ecran> {
         if unsafe { EnumDisplayDevicesW(std::ptr::null(), i, &mut appareil, 0) } == 0 {
             break;
         }
+        liste.push(appareil);
+    }
+    liste
+}
+
+/// La fréquence la plus haute à la définition actuelle. Chaque mode : largeur, hauteur, fréquence.
+fn frequence_max(actuel: (u32, u32, u32), modes: impl Iterator<Item = (u32, u32, u32)>) -> u32 {
+    let (largeur, hauteur, hz) = actuel;
+    modes.filter(|m| (m.0, m.1) == (largeur, hauteur)).map(|m| m.2).fold(hz, u32::max)
+}
+
+fn ecrans(adaptateurs: &[DISPLAY_DEVICEW]) -> Vec<Ecran> {
+    let mut liste = Vec::new();
+    for appareil in adaptateurs {
         if appareil.StateFlags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP == 0 {
             continue;
         }
@@ -299,14 +419,12 @@ fn ecrans() -> Vec<Ecran> {
         if actuel.dmDisplayFrequency <= 1 {
             continue;
         }
-        let taille = (actuel.dmPelsWidth, actuel.dmPelsHeight);
-        let hz_max = (0..)
-            .map_while(|n| mode(&appareil.DeviceName, n))
-            .filter(|m| (m.dmPelsWidth, m.dmPelsHeight) == taille)
-            .map(|m| m.dmDisplayFrequency)
-            .fold(actuel.dmDisplayFrequency, u32::max);
+        let resume = |m: DEVMODEW| (m.dmPelsWidth, m.dmPelsHeight, m.dmDisplayFrequency);
+        let (largeur, hauteur, hz) = resume(actuel);
+        let modes = (0..).map_while(|n| mode(&appareil.DeviceName, n)).map(resume);
+        let hz_max = frequence_max((largeur, hauteur, hz), modes);
         let nom = format!("Écran {}", liste.len() + 1);
-        liste.push(Ecran { nom, hz: actuel.dmDisplayFrequency, hz_max });
+        liste.push(Ecran { nom, largeur, hauteur, hz, hz_max });
     }
     liste
 }
@@ -340,19 +458,30 @@ fn age(date: &str, aujourd_hui: i64) -> Option<i64> {
     possible.then(|| (aujourd_hui - jour(annee, mois, quantieme)).max(0))
 }
 
-/// La carte qui a le plus de mémoire : la carte graphique dédiée, s'il y en a une.
-fn pilote() -> Option<Pilote> {
-    let cle = (0..100)
-        .map(|n| format!("{CARTES}\\{n:04}"))
-        .filter_map(|cle| {
-            let octets = valeur(HKEY_LOCAL_MACHINE, &cle, "HardwareInformation.qwMemorySize", RRF_RT_QWORD)?;
-            Some((u64::from_le_bytes(octets.try_into().ok()?), cle))
-        })
-        .max_by_key(|(memoire, _)| *memoire)?
-        .1;
-    let lire = |nom| chaine(HKEY_LOCAL_MACHINE, &cle, nom);
+/// Parmi les cartes présentes, celle qui a le plus de mémoire : la carte dédiée, s'il y en a une.
+/// Chaque carte du registre : son nom, sa mémoire, sa clé.
+fn choisir_carte(
+    cartes: impl Iterator<Item = (String, u64, String)>,
+    presentes: &[String],
+) -> Option<(String, String)> {
+    // Le registre garde les cartes qu'on a retirées
+    let la = cartes.filter(|(nom, ..)| presentes.contains(nom));
+    la.max_by_key(|(_, memoire, _)| *memoire).map(|(nom, _, cle)| (nom, cle))
+}
+
+fn pilote(adaptateurs: &[DISPLAY_DEVICEW]) -> Option<Pilote> {
+    let presentes: Vec<_> = adaptateurs.iter().map(|a| texte(&a.DeviceString)).collect();
+    let cartes = (0..100).filter_map(|n| {
+        let cle = format!("{CARTES}\\{n:04}");
+        let nom = chaine(HKEY_LOCAL_MACHINE, &cle, "DriverDesc")?;
+        let octets = valeur(HKEY_LOCAL_MACHINE, &cle, "HardwareInformation.qwMemorySize", RRF_RT_QWORD);
+        let memoire = octets.and_then(|o| o.try_into().ok()).map_or(0, u64::from_le_bytes);
+        Some((nom, memoire, cle))
+    });
+    let (nom, cle) = choisir_carte(cartes, &presentes)?;
+    let date = chaine(HKEY_LOCAL_MACHINE, &cle, "DriverDate")?;
     let aujourd_hui = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs() / 86_400;
-    Some(Pilote { nom: lire("DriverDesc")?, jours: age(&lire("DriverDate")?, aujourd_hui as i64)? })
+    Some(Pilote { nom, jours: age(&date, aujourd_hui as i64)? })
 }
 
 // --- Le redémarrage ---
@@ -370,11 +499,25 @@ fn redemarrage_attendu() -> bool {
 
 // --- Le dossier temporaire ---
 
+fn est_temporaire(chemin: &Path) -> bool {
+    chemin.components().any(|c| {
+        let nom = c.as_os_str();
+        nom.eq_ignore_ascii_case("temp") || nom.eq_ignore_ascii_case("tmp")
+    })
+}
+
+/// Le dossier temporaire, seulement s'il en a l'air : la variable TEMP peut désigner des documents, et l'audit
+/// propose d'y faire le ménage.
+pub fn dossier_temporaire() -> Option<PathBuf> {
+    Some(std::env::temp_dir()).filter(|d| est_temporaire(d))
+}
+
 /// La taille d'un dossier, sans rien y toucher et sans suivre les liens ni les jonctions.
 fn temporaire(racine: &Path, limite: Duration) -> Option<Temporaire> {
     let debut = Instant::now();
     let mut incomplet = false;
     let mut total = 0u64;
+    let mut isoles = 0u64;
     // Un nom et un total par dossier de premier niveau
     let mut groupes: Vec<(String, u64)> = Vec::new();
     // Les dossiers à lire, avec leur groupe : une pile plutôt qu'une récursion, ils peuvent être très profonds
@@ -402,8 +545,9 @@ fn temporaire(racine: &Path, limite: Duration) -> Option<Temporaire> {
                 a_lire.push((entree.path(), Some(groupe)));
             } else {
                 total += infos.len();
-                if let Some(g) = groupe {
-                    groupes[g].1 += infos.len();
+                match groupe {
+                    Some(g) => groupes[g].1 += infos.len(),
+                    None => isoles += infos.len(),
                 }
             }
         }
@@ -426,7 +570,7 @@ fn temporaire(racine: &Path, limite: Duration) -> Option<Temporaire> {
     }
     groupes.sort_by_key(|g| std::cmp::Reverse(g.1));
     let plus_gros = groupes.into_iter().take(PLUS_GROS).map(|(nom, octets)| (nom, octets as f64 / GO)).collect();
-    Some(Temporaire { go: total as f64 / GO, incomplet, plus_gros })
+    Some(Temporaire { go: total as f64 / GO, incomplet, plus_gros, isoles: isoles as f64 / GO })
 }
 
 #[cfg(test)]

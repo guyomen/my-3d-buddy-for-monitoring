@@ -74,17 +74,18 @@ impl Vue {
         self.ouvrir().dernier.clone()
     }
 
-    /// Le maximum de chaque mesure sur les points gardés.
+    /// La pire valeur tenue de chaque mesure, et les minutes que couvrent les points qui ont servi.
     #[allow(dead_code)] // la tâche 3 (la fenêtre de l'audit) s'en sert et retire cette ligne
-    pub fn pires(&self) -> Mesures {
-        let mut pires = Mesures::new();
-        for point in &self.ouvrir().points {
-            for (mesure, valeur) in &point.mesures {
-                let pire = pires.entry(mesure).or_default();
-                *pire = [*pire, *valeur].into_iter().flatten().reduce(f64::max);
-            }
-        }
-        pires
+    pub fn pires(&self) -> (Mesures, f64) {
+        let cfg = self.cfg();
+        let c = &cfg.capteurs;
+        // Après une mise en veille, des points bien plus vieux que les courbes restent en mémoire
+        let depuis = maintenant() - c.duree();
+        let partage = self.ouvrir();
+        let recents: Vec<_> = partage.points.iter().filter(|p| p.t >= depuis).map(|p| &p.mesures).collect();
+        // Comme pour les alertes : une valeur ne compte que si elle dure `delai`
+        let n = (cfg.etats.delai / c.intervalle).ceil().max(1.0) as usize;
+        (tenues(&recents, n), recents.len() as f64 * c.intervalle / 60.0)
     }
 
     pub fn historique(&self) -> Historique {
@@ -95,6 +96,24 @@ impl Vue {
             points: self.ouvrir().points.iter().cloned().collect(),
         }
     }
+}
+
+/// Pour chaque mesure, la plus haute valeur tenue `n` relevés de suite. Avec moins de `n` points, la plus basse.
+fn tenues(points: &[&Mesures], n: usize) -> Mesures {
+    let mut tenues = Mesures::new();
+    for &mesure in points.iter().flat_map(|p| p.keys()) {
+        tenues.entry(mesure).or_insert_with(|| {
+            let valeurs: Vec<_> = points.iter().map(|p| p.get(mesure).copied().flatten()).collect();
+            // Si on a moins de points que demandé, un relevé sans la mesure ne doit pas tout faire perdre
+            if points.len() < n {
+                return valeurs.into_iter().flatten().reduce(f64::min);
+            }
+            let tenue =
+                |suite: &[Option<f64>]| suite.iter().copied().collect::<Option<Vec<_>>>()?.into_iter().reduce(f64::min);
+            valeurs.windows(n).filter_map(tenue).reduce(f64::max)
+        });
+    }
+    tenues
 }
 
 pub struct Moniteur {
@@ -346,14 +365,40 @@ mod tests {
     }
 
     #[test]
-    fn les_pires_des_points_gardes() {
-        let mut m = moniteur(Config::default());
-        assert!(m.vue.pires().is_empty());
-        for cpu in ["58,0 °C", "93,0 °C", "60,0 °C"] {
+    fn une_valeur_ne_compte_que_si_elle_dure() {
+        let tenue = |valeurs: &[Option<f64>], n| {
+            let points: Vec<_> = valeurs.iter().map(|v| Mesures::from([("cpu_temperature", *v)])).collect();
+            tenues(&points.iter().collect::<Vec<_>>(), n).get("cpu_temperature").copied().flatten()
+        };
+        let v = |l: &[f64]| l.iter().copied().map(Some).collect::<Vec<_>>();
+        assert_eq!(tenue(&v(&[50.0, 99.0, 99.0, 50.0]), 3), Some(50.0)); // une pointe trop courte
+        assert_eq!(tenue(&v(&[50.0, 91.0, 93.0, 92.0, 50.0]), 3), Some(91.0));
+        assert_eq!(tenue(&v(&[50.0, 93.0, 50.0]), 1), Some(93.0));
+        // Un relevé sans la mesure coupe la suite
+        assert_eq!(tenue(&[Some(90.0), Some(90.0), None, Some(90.0), Some(40.0), Some(40.0)], 3), Some(40.0));
+        assert_eq!(tenue(&[Some(90.0), None, Some(90.0), None], 3), None);
+        assert_eq!(tenue(&[Some(90.0), None, Some(90.0)], 3), None); // juste assez de points : la règle normale
+        // Moins de points que demandé : le plus petit de ceux qu'on a
+        assert_eq!(tenue(&v(&[93.0, 60.0]), 3), Some(60.0));
+        assert_eq!(tenue(&[None, Some(70.0)], 3), Some(70.0));
+        assert_eq!(tenue(&[], 3), None);
+    }
+
+    #[test]
+    fn les_pires_des_points_recents() {
+        let mut m = moniteur(Config::default()); // 6 secondes à tenir, un relevé toutes les 2, 10 minutes gardées
+        assert_eq!(m.vue.pires(), (Mesures::new(), 0.0));
+        for cpu in ["93,0 °C", "93,0 °C", "93,0 °C", "60,0 °C", "99,0 °C", "99,0 °C", "58,0 °C", "58,0 °C", "58,0 °C"]
+        {
             m.noter(extraire(&arbre(cpu, "63,2 %")));
         }
-        let pires = m.vue.pires();
+        let (pires, minutes) = m.vue.pires();
         assert_eq!((pires["cpu_temperature"], pires["gpu_point_chaud"]), (Some(93.0), None));
+        assert_eq!(minutes, 0.3);
+        // Les trois premiers datent d'avant une longue veille
+        m.vue.ouvrir().points.iter_mut().take(3).for_each(|p| p.t -= 3600.0);
+        let (pires, minutes) = m.vue.pires();
+        assert_eq!((pires["cpu_temperature"], minutes), (Some(60.0), 0.2));
     }
 
     #[test]
