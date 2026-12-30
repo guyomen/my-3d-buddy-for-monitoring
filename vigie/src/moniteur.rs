@@ -22,11 +22,11 @@ pub struct Instantane {
     pub etat: Etat,
     pub chaleur: Option<usize>,
     pub mesures: Mesures,
-    releve: Option<Releve>,
+    pub releve: Option<Releve>,
     phrase: String,
     /// Problème de mémoire : les deux programmes qui en prennent le plus.
     gourmands: Option<String>,
-    programmes: Vec<Programme>,
+    pub programmes: Vec<Programme>,
 }
 
 #[derive(Clone, Serialize)]
@@ -72,6 +72,19 @@ impl Vue {
 
     pub fn instantane(&self) -> Instantane {
         self.ouvrir().dernier.clone()
+    }
+
+    /// Le maximum de chaque mesure sur les points gardés.
+    #[allow(dead_code)] // la tâche 3 (la fenêtre de l'audit) s'en sert et retire cette ligne
+    pub fn pires(&self) -> Mesures {
+        let mut pires = Mesures::new();
+        for point in &self.ouvrir().points {
+            for (mesure, valeur) in &point.mesures {
+                let pire = pires.entry(mesure).or_default();
+                *pire = [*pire, *valeur].into_iter().flatten().reduce(f64::max);
+            }
+        }
+        pires
     }
 
     pub fn historique(&self) -> Historique {
@@ -330,6 +343,17 @@ mod tests {
         m.vue.changer(cfg);
         m.noter(extraire(&arbre("58,0 °C", "63,2 %")));
         assert_eq!(json(&m)["etat"], "attention");
+    }
+
+    #[test]
+    fn les_pires_des_points_gardes() {
+        let mut m = moniteur(Config::default());
+        assert!(m.vue.pires().is_empty());
+        for cpu in ["58,0 °C", "93,0 °C", "60,0 °C"] {
+            m.noter(extraire(&arbre(cpu, "63,2 %")));
+        }
+        let pires = m.vue.pires();
+        assert_eq!((pires["cpu_temperature"], pires["gpu_point_chaud"]), (Some(93.0), None));
     }
 
     #[test]

@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 //! La vigie de bureau : un personnage flottant qui surveille le PC.
 mod annonces;
+mod audit;
 mod bilan;
 mod capteurs;
 mod choix;
