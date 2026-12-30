@@ -147,7 +147,7 @@ export async function creerModele(toile, octets, nom) {
   /** Où portent ses yeux : vers vous, vers la souris si elle bouge, ou là où le mouvement en cours les envoie. */
   function regarder(dt) {
     if (t > saccade.prochaine) Object.assign(saccade, { prochaine: t + hasard(0.7, 2.6), x: hasard(-0.035, 0.035), y: hasard(-0.02, 0.02) });
-    const { regard } = corps.action.def, point = cible.position.copy(camera.position);
+    const { regard } = corps.danse ? {} : corps.action.def, point = cible.position.copy(camera.position);
     // Elle suit la souris un moment, puis revient à vous ; si la souris est tout près, elle ne la quitte pas des yeux
     const proche = Math.hypot(souris.x, souris.y) < 1.5, suivie = t - souris.t < 2.5 && (proche || t % 11 < 7);
     souris.vue.lerp(v3(souris.x * cote, souris.y * cote, 0.9 * cote).add(visage), 1 - Math.exp(-dt * 10));
@@ -188,10 +188,10 @@ export async function creerModele(toile, octets, nom) {
   tailler();
   let avant = performance.now(), tours = 0, boucle = 0;
   // Quand sa fenêtre avance, il faut autant d'images que de pas de la fenêtre : sinon, les pieds tremblent sur place
-  const suivante = () => { boucle = setTimeout(tour, 1000 / (corps.geste || corps.parole || Math.abs(corps.assise.v) > 0.02 ? EN_PROMENADE : IMAGES_PAR_SECONDE)); };
+  const suivante = () => { boucle = setTimeout(tour, 1000 / (corps.geste || corps.parole || corps.danse || Math.abs(corps.assise.v) > 0.02 ? EN_PROMENADE : IMAGES_PAR_SECONDE)); };
   function tour() {
     suivante();
-    if (document.hidden || (humeur === "repos" && !corps.parole && ++tours % 2)) return;       // deux fois moins d'images pendant la sieste
+    if (document.hidden || (humeur === "repos" && !corps.parole && !corps.danse && ++tours % 2)) return;       // deux fois moins d'images pendant la sieste
     const maintenant = performance.now(), dt = Math.min((maintenant - avant) / 1000, 0.1);
     avant = maintenant;
     avancer(dt);
@@ -223,6 +223,7 @@ export async function creerModele(toile, octets, nom) {
     },
     porter() { corps.porter(true); },
     saluer() { corps.saluer(); },
+    danser(vmd, horloge) { if (!reduit.matches) corps.danser(vmd, horloge); return !reduit.matches; },
     parler(bouche) { if (!reduit.matches) corps.bouche = bouche; },
     agir(nom, duree) { if (!reduit.matches) corps.agir(nom, duree); },
     caresser() { if (!reduit.matches) corps.caresser(); },

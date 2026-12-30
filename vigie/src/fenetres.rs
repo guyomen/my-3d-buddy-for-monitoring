@@ -6,7 +6,7 @@ use crate::menu::{self, Menu};
 use crate::moniteur::{Historique, Instantane, Vue};
 use crate::promenade::Mode;
 use crate::suivi::{self, Masque, Reperes};
-use crate::{ecran, maj, modeles};
+use crate::{danses, ecran, maj, modeles};
 use serde::Serialize;
 use std::{path::PathBuf, sync::Mutex};
 use tauri::ipc::Response;
@@ -38,6 +38,24 @@ impl Bureau {
     pub fn dossier_modeles(&self) -> PathBuf {
         self.dossier.join("personnages")
     }
+
+    pub fn dossier_danses(&self) -> PathBuf {
+        self.dossier.join("danses")
+    }
+
+    /// Pour danser, une tête accoudée se lève : elle se tient sur la barre des tâches, comme une promeneuse arrêtée.
+    pub fn mode(&self) -> Mode {
+        let mode = ouvrir(&self.choix).mode();
+        if mode == Mode::Tete && danses::en_cours() { Mode::Souris } else { mode }
+    }
+}
+
+#[derive(Serialize)]
+struct Danse {
+    #[serde(flatten)]
+    danse: danses::Danse,
+    /// De combien la musique part après la danse, en secondes.
+    calage: f64,
 }
 
 #[derive(Serialize)]
@@ -50,6 +68,7 @@ pub struct Affichage {
     /// Ne montrer que la tête du modèle 3D.
     tete: bool,
     sons: Sons,
+    danse: Option<Danse>,
     /// Un programme est en plein écran.
     jeu: bool,
     cachee: bool,
@@ -64,14 +83,17 @@ pub struct Affichage {
 #[tauri::command]
 pub fn etat(app: AppHandle, vue: State<'_, Vue>, bureau: State<'_, Bureau>) -> Affichage {
     let visible = app.get_webview_window(PERSONNAGE).and_then(|f| f.is_visible().ok());
+    let tete = bureau.mode() == Mode::Tete;
     let (choix, cfg) = (ouvrir(&bureau.choix), vue.cfg());
+    let danse = danses::actuelle().map(|danse| Danse { calage: f64::from(choix.calage(&danse.nom)) / 10.0, danse });
     Affichage {
         instantane: vue.instantane(),
         personnage: choix.personnage.clone(),
         pieds: choix.pieds(),
         lueur: choix.lueur,
-        tete: choix.mode() == Mode::Tete,
+        tete,
         sons: cfg.sons,
+        danse,
         jeu: ecran::plein_ecran(),
         cachee: visible == Some(false),
         erreur: ouvrir(&bureau.erreur).clone(),
@@ -84,6 +106,23 @@ pub fn etat(app: AppHandle, vue: State<'_, Vue>, bureau: State<'_, Bureau>) -> A
 #[tauri::command]
 pub async fn modele(nom: String, bureau: State<'_, Bureau>) -> Result<Response, String> {
     modeles::lire(&bureau.dossier_modeles(), &nom).map(Response::new)
+}
+
+/// Le fichier .vmd, en octets.
+#[tauri::command]
+pub async fn danse(nom: String, bureau: State<'_, Bureau>) -> Result<Response, String> {
+    danses::lire(&bureau.dossier_danses(), &nom).map(Response::new)
+}
+
+/// Sa musique, en octets ; rien si elle n'en a pas.
+#[tauri::command]
+pub async fn musique(nom: String, bureau: State<'_, Bureau>) -> Result<Response, String> {
+    danses::lire_musique(&bureau.dossier_danses(), &nom).map(Response::new)
+}
+
+#[tauri::command]
+pub fn danse_finie(numero: u32) {
+    danses::finie(numero);
 }
 
 #[tauri::command]
@@ -134,7 +173,7 @@ pub async fn mesures(app: AppHandle) -> tauri::Result<()> {
 
 #[tauri::command]
 pub async fn menu(window: WebviewWindow, bureau: State<'_, Bureau>) -> tauri::Result<()> {
-    bureau.menu.remplir_personnages(window.app_handle(), &bureau)?; // un modèle a pu être retiré de son dossier
+    bureau.menu.remplir(window.app_handle(), &bureau)?; // un modèle ou une danse a pu être retiré de son dossier
     bureau.menu.montrer(&window)
 }
 
@@ -195,7 +234,7 @@ pub fn installer(app: &mut App, dossier: PathBuf, erreur: Option<String>) -> tau
         choix: Mutex::new(choix),
     });
     let bureau = app.state::<Bureau>();
-    bureau.menu.remplir_personnages(app.handle(), &bureau)?;
+    bureau.menu.remplir(app.handle(), &bureau)?;
     maj::demarrer(app.state::<Vue>().inner().clone(), version);
 
     let f = WebviewWindowBuilder::new(app, PERSONNAGE, WebviewUrl::App("compagnon.html".into()))

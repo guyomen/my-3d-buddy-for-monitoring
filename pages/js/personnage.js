@@ -100,6 +100,8 @@ export function creerPersonnage(toile, etat = INCONNU) {
     parler(bouche) { modele?.parler(bouche); },
     /** Un mouvement de mouvements.js, demandé par « --action » ; duree en secondes. */
     agir(nom, duree) { modele?.agir(nom, duree); },
+    /** Une danse lue par lireVmd(), ou null pour l'arrêter ; horloge : où elle en est, en secondes. Rend false si elle ne peut pas danser. */
+    danser(vmd, horloge) { return modele?.danser(vmd, horloge) ?? false; },
     /** Contente qu'on la caresse ; un dessin n'a que les cœurs de la page. */
     caresser() { modele?.caresser(); },
     /** Ce que la promenade lui fait faire : { geste, sens, assise }, voir vigie/src/promenade.rs. */

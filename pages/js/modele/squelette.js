@@ -82,6 +82,20 @@ export function resoudreBras(m, p, droite, s) {
   return s;
 }
 
+/** Jambe : cinématique inverse à deux os, de la hanche à la cheville ; genou : vers où il se plie. Rend l'orientation des deux os dans l'espace. */
+export function resoudreJambe(m, hanche, cheville, genou) {
+  const n = cheville.clone().sub(hanche), d = clamp(n.length(), m.J1 * 0.6, (m.J1 + m.J2) * 0.9995);
+  n.normalize();
+  const cosA = clamp((m.J1 ** 2 + d * d - m.J2 ** 2) / (2 * m.J1 * d), -1, 1), pole = genou.clone().addScaledVector(n, -n.dot(genou)).normalize();
+  const d1 = n.clone().multiplyScalar(cosA).addScaledVector(pole, Math.sqrt(1 - cosA * cosA)), d2 = n.clone().multiplyScalar(d).addScaledVector(d1, -m.J1).normalize();
+  // La rotule regarde du côté du pli : sans ça, la jambe vrillerait quand le corps tourne
+  const oriente = (repos, vers) => {
+    const avant = (axe, z) => z.clone().addScaledVector(axe, -axe.dot(z)).normalize(), base = (axe, z) => { const f = avant(axe, z); return new THREE.Matrix4().makeBasis(new V3().crossVectors(axe, f), axe, f); };
+    return new Q4().setFromRotationMatrix(base(vers, pole).multiply(base(repos, new V3(0, 0, 1)).transpose()));
+  };
+  return { cuisse: oriente(m.versGenou, d1), tibia: oriente(m.versCheville, d2) };
+}
+
 const DOIGTS = ['Index', 'Middle', 'Ring', 'Little'];
 const PHALANGES = ['Proximal', 'Intermediate', 'Distal'];
 // Repli des doigts : [index, majeur, annulaire, auriculaire], écart, pouce [vers la paume, vers les doigts, repli].

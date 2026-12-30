@@ -1,7 +1,7 @@
 //! Ce qu'on fait dire ou jouer au personnage : `Vigie.exe --action danser "…"`, un minuteur, le bilan d'une partie… Une
 //! annonce à la fois.
 use crate::commun::ouvrir;
-use crate::{ecran, fenetres, minuteur, telephone};
+use crate::{danses, ecran, fenetres, minuteur, telephone};
 use std::collections::VecDeque;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -130,7 +130,7 @@ pub fn est_repondu() {
 }
 
 pub fn en_scene() -> bool {
-    EN_SCENE.load(Relaxed)
+    EN_SCENE.load(Relaxed) || danses::en_cours()
 }
 
 /// Une seule fois par demande.
@@ -143,10 +143,9 @@ pub fn est_prete(prete: bool) {
     PRETE.store(prete, Relaxed);
 }
 
-/// Grimpée à mi-hauteur, elle tomberait : elle finit d'abord, se pose et se lève.
-fn attendre_qu_elle_soit_prete() {
+/// Grimpée à mi-hauteur, elle tomberait : elle finit d'abord, se pose et se lève. À appeler une fois `en_scene()` vrai.
+pub fn attendre_qu_elle_soit_prete() {
     let limite = Instant::now() + ATTENTE_MAX;
-    EN_SCENE.store(true, Relaxed);
     std::thread::sleep(PAUSE); // le temps que la promenade l'apprenne
     // En plein écran, la promenade est arrêtée : inutile d'attendre
     while !PRETE.load(Relaxed) && Instant::now() < limite && !ecran::plein_ecran() {
@@ -198,6 +197,7 @@ pub fn demarrer(app: &AppHandle) {
             }
             if bouge {
                 duree = duree.max(DUREE_ACTION);
+                EN_SCENE.store(true, Relaxed);
                 attendre_qu_elle_soit_prete();
             }
             if message.is_some() {

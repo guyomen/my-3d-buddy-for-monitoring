@@ -7,6 +7,7 @@ import * as THREE from "three";
 import { VRMSpringBoneJoint } from "@pixiv/three-vrm";
 import { ACTIONS, DE_MIKU, HUMEURS, POSES, pas } from "./mouvements.js";
 import { Objets } from "./objets.js";
+import { Danse } from "./danses.js";
 import { MAINS, Ressort, TAU, flot, hasard, mesurer, poserDoigts, resoudreBras, v3 } from "./squelette.js";
 import { RESSORTS_AJOUTES, Visage } from "./visage.js";
 
@@ -51,9 +52,10 @@ export class Corps {
     this.angle = 0; this.marche = 0; this.pietine = new Ressort(0, 2, 1); this.attention = new Ressort(1, 1.2, 1);
     this.ecart = new Ressort(0, 1.5, 1);                      // des pieds, en plus de celui du modèle
     this.appui = new Ressort(0, 0.32, 1); this.appuiCible = 0; this.prochainAppui = 3;
-    this.assise = new Ressort(0, 0.7, 1); this.surSiege = false; this.accoudee = false; this.jambes = 0; this.jupe = [];
+    this.assise = new Ressort(0, 0.7, 1); this.surSiege = false; this.accoudee = false; this.jambes = 0; this.jupe = []; this.volants = [];
     this.cap = new Ressort(0, 1.8, 1); this.serre = new Ressort(0, 2, 1); this.conduite = new Ressort(0, 3, 1);
     this.fermeture = new Ressort(0, 0.9, 1);
+    this.danse = null; this.pas = 0; this.horloge = null; this.coupee = false; this.enDanse = new Ressort(0, 1.1, 1);       // une danse .vmd, et où elle en est, en secondes
     this.bouche = null; this.parole = null;                   // bouche : voir parler(), dans sons.js ; parole : ce qu'elle en dit maintenant
     this.clin = { debut: -1, prochain: 1.5 };
     this.lacet = new Ressort(0, 1.3, 1); this.tangage = new Ressort(0, 1.3, 1);
@@ -92,6 +94,13 @@ export class Corps {
       j.bone.getWorldPosition(p);
       return o === hanches && p.z > m.cuisse.z && m.cuisse.y - p.y < 0.7 * m.J1;
     }).map((j) => ({ reglage: j.settings, force: j.settings.gravityPower, vers: j.settings.gravityDir.clone() }));
+    // Toute la jupe : pendant une danse, on la freine, sinon elle se soulève à chaque saut
+    const jambes = new Set([hanches, ...COTES.flatMap(([c]) => [h.getRawBoneNode(`${c}UpperLeg`), h.getRawBoneNode(`${c}LowerLeg`)])]);
+    this.volants = [...g.joints].filter((j) => {
+      let o = j.bone.parent;
+      while (o && !corps.has(o)) o = o.parent;
+      return jambes.has(o);
+    }).map((j) => ({ reglage: j.settings, frein: j.settings.dragForce, force: j.settings.gravityPower }));
     const ajouts = RESSORTS_AJOUTES[this.visage.nom];
     if (!ajouts) return;
     this.vrm.scene.traverse((o) => {
@@ -149,6 +158,31 @@ export class Corps {
     if (actif === this.portee) return;
     this.portee = actif;
     if (actif) this.jouer("portee"); else this.action.duree = this.action.t;
+  }
+
+  /** Joue une danse lue par lireVmd(), une fois, ou l'arrête avec null. horloge : où elle en est, en secondes ; sinon, elle compte seule. */
+  danser(vmd, horloge = null) {
+    if (vmd) Object.assign(this, { danse: new Danse(vmd, this.mesures, this.os), pas: 0, horloge, coupee: false }); else this.coupee = true;
+  }
+
+  /** La danse se fond par-dessus le reste, au début et à la fin. */
+  suivreLaDanse(dt) {
+    if (!this.danse) return null;
+    this.pas = this.horloge?.() ?? this.pas + dt;
+    const fini = this.coupee || this.pas > this.danse.duree - 0.4, k = clamp(this.enDanse.pas(fini || this.portee || this.geste ? 0 : 1, dt), 0, 1), t = clamp(this.pas, 0, this.danse.duree);
+    for (const { reglage, frein, force } of this.volants) {
+      reglage.dragForce = frein + (Math.max(frein, 0.92) - frein) * k;
+      reglage.gravityPower = force + 0.6 * reglage.stiffness * k;
+    }
+    if (fini && k < 0.004) { this.danse = null; return null; }
+    this.danseQuats ??= Object.fromEntries(Object.keys(this.quats).map((n) => [n, new Q4()]));
+    const m = this.mesures, bassin = this.danse.poser(t, this.danseQuats);
+    for (const nom in this.quats) this.quats[nom].slerp(this.danseQuats[nom], k);
+    // Elle danse sur place : seul ce qui dépasse un pas est retenu
+    const p = this.os.hips.position, s = this.v0 ? -1 : 1, vers = bassin.sub(m.hanches);
+    p.x += (this.hanchesRepos.x + s * vers.x - p.x) * k; p.y += (this.hanchesRepos.y + vers.y - p.y) * k; p.z += (this.hanchesRepos.z + s * vers.z - p.z) * k;
+    this.vrm.scene.rotation.y = this.face + this.angle * (1 - k);
+    return { k, ...this.danse.visageA(t) };
   }
 
   /** Un signe de la main, sauf si elle est occupée à marcher, à grimper ou si on la tient. */
@@ -249,13 +283,16 @@ export class Corps {
     this.poserCorps(s);
     this.poserBras(calme);
     this.tenir(dt);
+    const danse = this.suivreLaDanse(dt);
     for (const nom in this.quats) {
       const os = this.os[nom], q = this.quats[nom];
       if (os && this.v0) os.quaternion.set(-q.x, q.y, -q.z, q.w); else os?.quaternion.copy(q);
     }
     // Rire les yeux fermés, oui, mais pas trop longtemps
-    const visage = def.visage === "joie" && this.action.t % 5 > 2.2 ? "content" : def.visage;
-    this.visage.avancer(dt, visage, Math.max(this.clignement(), this.fermeture.pas(def.yeux ?? 0, dt)), (this.parole = this.bouche?.() ?? null) ?? def.chant?.(this.action.phase) ?? null);
+    const visage = danse?.k > 0.5 ? (danse.rire > 0.5 ? "joie" : "content") : def.visage === "joie" && this.action.t % 5 > 2.2 ? "content" : def.visage;
+    const clin = this.clignement(), chant = danse ? danse.voyelles && { poids: danse.voyelles } : def.chant?.(this.action.phase);
+    this.parole = this.bouche?.() ?? null;
+    this.visage.avancer(dt, visage, Math.max(danse?.clin ?? clin, this.fermeture.pas(danse ? 0 : def.yeux ?? 0, dt)), this.parole ?? chant ?? null);
 
     const { humanoid, lookAt, nodeConstraintManager, springBoneManager, materials } = this.vrm;
     humanoid.update();
@@ -266,10 +303,10 @@ export class Corps {
     for (const matiere of materials ?? []) matiere.update?.(dt);
   }
 
-  /** L'objet apparaît quand la main arrive en place, et disparaît quand elle repart. */
+  /** L'objet apparaît quand la main arrive en place, et disparaît quand elle repart. Pendant une danse, elle a les mains vides. */
   tenir(dt) {
     const c = this.action, mains = {};
-    for (const [cote, cle, i] of COTES) mains[cote] = c[cle] && c.t < c.duree && c.kb > 0.6 && c.t > 0.25 ? POSES[c[cle]](this.mesures, c.phase, i) : null;
+    for (const [cote, cle, i] of COTES) mains[cote] = !this.danse && c[cle] && c.t < c.duree && c.kb > 0.6 && c.t > 0.25 ? POSES[c[cle]](this.mesures, c.phase, i) : null;
     this.objets.avancer(dt, mains);
   }
 

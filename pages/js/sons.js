@@ -1,11 +1,14 @@
 // Les sons du personnage : une clochette pour un minuteur, des notes pour un problème, et une voix qui babille comme dans un
-// jeu vidéo. Tout est calculé : aucun fichier. reglages : { signaux, voix, volume }, la section [sons] de config.toml.
+// jeu vidéo. Tout est calculé : aucun fichier, sauf la musique que chacun ajoute à ses danses. reglages : { signaux, voix, volume }, la section [sons] de config.toml.
 const PRUDENCE = 0.8;                                           // à fond, elle ne doit faire sursauter personne
+
+/** Au carré : c'est ainsi que l'oreille entend « deux fois moins fort ». */
+const force = (volume) => PRUDENCE * (volume / 100) ** 2;
 
 /** Une sortie qui se ferme toute seule : un son laissé ouvert empêcherait le PC de se mettre en veille. */
 function ouvrir(volume) {
   const ctx = new AudioContext(), sortie = ctx.createGain();
-  sortie.gain.value = PRUDENCE * (volume / 100) ** 2;           // au carré : c'est ainsi que l'oreille entend « deux fois moins fort »
+  sortie.gain.value = force(volume);
   sortie.connect(ctx.destination);
   return { ctx, sortie, fermer(dans) { setTimeout(() => { if (ctx.state !== "closed") ctx.close(); }, dans * 1000); } };
 }
@@ -131,4 +134,44 @@ export function parler(texte, personnage, reglages, retard = 0) {
   voix.fermer(depart + duree - ctx.currentTime + 0.3);
   // L'horloge du son, et non celle de la page : il peut mettre un moment à démarrer
   return () => (ctx.state === "closed" ? null : boucheA(phrase, ctx.currentTime - (ctx.outputLatency || 0) - depart));
+}
+
+// ---------------------------------------------------------------- la musique d'une danse
+/** Prête à jouer, ou null s'il n'y en a pas ou si le volume est à zéro. octets : un fichier audio. */
+export async function preparerMusique(octets, reglages) {
+  if (!octets.byteLength || !reglages?.volume) return null;
+  const { ctx, sortie, fermer } = ouvrir(reglages.volume), fondu = ctx.createGain();
+  fondu.connect(sortie);
+  let piste, source = null, debut = 0;
+  try { piste = await ctx.decodeAudioData(octets); } catch (e) { fermer(0); throw e; }
+
+  /** calage : de combien elle part après la danse, en secondes ; avant, si c'est négatif. */
+  function caler(calage) {
+    source?.stop();
+    const ici = Math.max(ctx.currentTime + 0.05, debut), place = ici - debut - calage;
+    if (place >= piste.duration) { source = null; return; }
+    source = ctx.createBufferSource();
+    source.buffer = piste;
+    source.connect(fondu);
+    if (place < 0) source.start(ici - place); else source.start(ici, place);
+  }
+
+  return {
+    caler,
+    /** Dans tant de secondes ; duree : celle de la danse, la musique s'éteint avec elle. */
+    lancer(retard, calage, duree) {
+      debut = ctx.currentTime + retard;
+      fondu.gain.setValueAtTime(1, debut + Math.max(0, duree - 0.5));
+      fondu.gain.linearRampToValueAtTime(0, debut + duree + 1);
+      caler(calage);
+    },
+    /** Où en est la danse, à l'oreille ; null si le son ne tourne pas. */
+    heure: () => (ctx.state === "running" ? ctx.currentTime - (ctx.outputLatency || 0) - debut : null),
+    regler(volume) { sortie.gain.setTargetAtTime(force(volume), ctx.currentTime, 0.1); },
+    arreter() {
+      fondu.gain.cancelScheduledValues(ctx.currentTime);
+      fondu.gain.setTargetAtTime(0, ctx.currentTime, 0.12);
+      fermer(0.7);
+    },
+  };
 }

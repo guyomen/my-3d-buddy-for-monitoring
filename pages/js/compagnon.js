@@ -1,6 +1,7 @@
 // Le personnage flottant de l'application de bureau : une bulle quand il y a quelque chose à dire, un clic pour les mesures.
 import { creerBulle } from "./bulle.js";
 import { creerCaresse } from "./caresse.js";
+import { creerDanse } from "./danse.js";
 import { humeurDe } from "./humeurs.js";
 import { creerPersonnage } from "./personnage.js";
 import { suivreSilhouette } from "./silhouette.js";
@@ -19,6 +20,7 @@ const DUREE_ACTION = 7;                                          // secondes, po
 
 const personnage = creerPersonnage(document.getElementById("personnage"), humeurDe(await invoke("etat")));
 const bulle = creerBulle(), silhouette = suivreSilhouette(personnage);
+const danse = creerDanse(personnage, (numero) => invoke("danse_finie", { numero }), (texte) => { bulle.dire("annonce", texte, DUREE_ERREUR); afficherBulle(); });
 
 let etat = null, sujet = null;
 let reveil = 0, phraseReveil = "";                               // reveil : jusqu'à quand une caresse la tient hors de sa sieste
@@ -53,13 +55,18 @@ async function rafraichir() {
   etat = await invoke("etat");
   sonnerProbleme();
   const nouveau = etat.personnage + etat.tete + etat.etat + (etat.problemes[0]?.mesure ?? "");
-  if (nouveau !== sujet) {
+  const nouveauSujet = nouveau !== sujet;
+  if (nouveauSujet) {
     sujet = nouveau;
     bulle.bavarder(BAVARDAGE[etat.etat] * 1000);
     bulle.taire("excuse", "calin");             // ce qui arrive au PC passe avant les bêtises et les câlins
     if (etat.etat === "alerte") bulle.taire("annonce");
     silhouette.oublier();
   }
+  // Un jeu, une vigie cachée ou un problème grave : on arrête la musique
+  const interrompue = etat.danse && (etat.jeu || etat.cachee || (nouveauSujet && etat.etat === "alerte"));
+  if (interrompue) invoke("danse_finie", { numero: etat.danse.numero });
+  danse.suivre(interrompue ? null : etat.danse, etat.sons);
   if (etat.etat !== "repos") reveil = 0;
   personnage.changer(jouee());
   afficherBulle();

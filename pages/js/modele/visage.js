@@ -184,10 +184,10 @@ export class Visage {
     if (k > 0.001) for (const nom in melange) this.sortie.set(nom, (this.sortie.get(nom) ?? 0) + melange[nom] * k);
   }
 
-  /** clin : de 0 (yeux ouverts) à 1 (fermés). parole : null, ou { voyelle } pendant qu'elle parle. */
+  /** clin : de 0 (yeux ouverts) à 1 (fermés). parole : null, ou { voyelle } pendant qu'elle parle, ou { poids } pour chaque voyelle d'une danse. */
   avancer(dt, humeur, clin, parole = null) {
     this.parle += ((parole ? 1 : 0) - this.parle) * (1 - Math.exp(-dt * 14));
-    for (const v in this.voyelles) this.voyelles[v] += ((v === VOYELLES[parole?.voyelle] ? OUVERTURE : 0) - this.voyelles[v]) * (1 - Math.exp(-dt * 25));
+    for (const v in this.voyelles) this.voyelles[v] += ((parole?.poids ? parole.poids[v] * OUVERTURE : v === VOYELLES[parole?.voyelle] ? OUVERTURE : 0) - this.voyelles[v]) * (1 - Math.exp(-dt * 25));
     let somme = 0;
     for (const [h, p] of this.poids) {
       const n = p + ((h === humeur ? 1 : 0) - p) * (1 - Math.exp(-dt * 7));

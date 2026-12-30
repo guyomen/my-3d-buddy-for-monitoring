@@ -22,7 +22,7 @@ Téléchargez [**Vigie-setup.exe**](https://github.com/guyomen/my-3d-buddy-for-m
 cliquez sur *Informations complémentaires*, puis *Exécuter quand même*. Il propose aussi d'installer
 [LibreHardwareMonitor](#librehardwaremonitor), qui lit les capteurs : répondez oui, sauf si vous l'avez déjà.
 
-Pour mettre à jour, installez la nouvelle version par-dessus. Vos réglages et vos modèles 3D, dans `%APPDATA%\Vigie`, restent en
+Pour mettre à jour, installez la nouvelle version par-dessus. Vos réglages, vos modèles 3D et vos danses, dans `%APPDATA%\Vigie`, restent en
 place, même après une désinstallation.
 
 ## Utiliser
@@ -169,6 +169,31 @@ Aucun modèle n'est fourni ici. Où en trouver :
   pouvez le renommer, ou l'effacer pour retirer le personnage.
 - Si le modèle a besoin d'images sur Internet, la vigie demande avant de les télécharger, une seule fois.
 
+### Les danses
+
+Un modèle 3D peut jouer les danses de MikuMikuDance (`.vmd`), avec leur musique. Clic droit, *Danse*, *Ajouter une danse…* :
+choisissez le fichier `.vmd`, puis sa musique si vous l'avez (`.mp3`, `.wav`, `.ogg`, `.m4a` ou `.flac`). Il danse aussitôt, et la
+danse reste dans le menu. Il danse sur place, suit les paroles avec la bouche si la danse les contient, et une tête accoudée se lève
+pour l'occasion. Un jeu en plein écran ou un problème grave du PC arrête la musique.
+
+Aucune danse n'est fournie ici. Où en trouver :
+
+| | |
+|---|---|
+| [BowlRoll](https://bowlroll.net/) | Le site japonais où beaucoup d'auteurs déposent leurs danses |
+| [Niconico](https://www.nicovideo.jp/tag/MMD%E3%83%A2%E3%83%BC%E3%82%B7%E3%83%A7%E3%83%B3%E9%85%8D%E5%B8%83%E3%81%82%E3%82%8A) | Les vidéos marquées « danse à télécharger » ; le lien est dans leur description |
+| [DeviantArt](https://www.deviantart.com/tag/mmdmotion) et [Booth](https://booth.pm/en/search/MMD%20motion) | Gratuites ou payantes selon l'auteur |
+
+- **La musique est rarement dans le pack**, à cause des droits d'auteur : le fichier « readme » dit en général de quelle chanson il
+  s'agit. Si elle est dans le même dossier que la danse, la vigie la propose.
+- **La musique est décalée ?** Votre version de la chanson ne commence pas au même moment. Pendant la danse : *Danse*, *Caler la
+  musique*. C'est retenu pour chaque danse.
+- **Un pack contient plusieurs `.vmd`** : l'un est la danse, les autres la caméra ou le visage. La vigie dit si ce n'est pas le bon.
+- Les fichiers sont copiés dans `%APPDATA%\Vigie\danses`. La danse et sa musique y ont le même nom : pour ajouter la musique plus
+  tard, déposez-la à côté.
+- Le volume est celui de *Réglages…*, *Sons*. À zéro, il danse en silence.
+- Chaque danse a ses conditions d'utilisation : lisez-les, surtout avant de publier une vidéo.
+
 ### Les modes
 
 Clic droit, *Modèle 3D*. Les dessins, eux, restent où on les met.
@@ -276,6 +301,8 @@ L'application est dans `vigie/` : du Rust, et [Tauri](https://v2.tauri.app/) pou
 - Pour ajouter un dessin : un fichier dans `js/personnages/`, une ligne dans `js/personnage.js` et une dans `choix.rs`.
 - `js/modele/` affiche les modèles 3D, avec [three.js](https://threejs.org/) et [three-vrm](https://github.com/pixiv/three-vrm).
   Les mouvements sont écrits en code, dans `mouvements.js`, d'après les mesures du modèle. `modeles.rs` contrôle et range les fichiers.
+- `js/danse.js` joue une danse et sa musique sur la même horloge, celle du son ; `js/modele/danses.js` lit le `.vmd` et l'adapte au modèle.
+  `danses.rs` contrôle et range les fichiers.
 - Pour essayer l'application à côté de celle qui tourne : `cargo run -- --essai dossier`, dans `vigie/`. Ses réglages vont dans ce
   dossier. Absent de la version publiée.
 - Pour voir une humeur sans chauffer le PC : `python -m http.server 5070 --bind 127.0.0.1 -d pages` (ou un autre serveur de

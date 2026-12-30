@@ -2,8 +2,8 @@
 use crate::choix::{Choix, LUEUR, MODELE, MODES, PERSONNAGES, PIEDS, TAILLES, cle_taille};
 use crate::commun::{explorer, ouvrir};
 use crate::fenetres::{Bureau, PERSONNAGE, ouvrir_mesures, redimensionner};
-use crate::{capteurs, maj, minuteur, modeles, reglages, telephone};
-use std::{fs, os::windows::ffi::OsStrExt};
+use crate::{capteurs, danses, maj, minuteur, modeles, reglages, telephone};
+use std::{fs, os::windows::ffi::OsStrExt, path::PathBuf};
 use tauri::menu::{CheckMenuItem, IsMenuItem, Menu as MenuTauri, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{App, AppHandle, Manager, WebviewWindow, Wry};
@@ -12,6 +12,20 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{IDYES, MB_ICONINFORMATION, MB_
 use windows_sys::w;
 
 const AIDE_MODELES: &str = "https://github.com/guyomen/my-3d-buddy-for-monitoring#personnages-en-3d";
+const AIDE_DANSES: &str = "https://github.com/guyomen/my-3d-buddy-for-monitoring#les-danses";
+/// « danse:Nom » : la jouer.
+const DANSE: &str = "danse:";
+/// « caler:10 » : la musique part une seconde plus tard ; « caler:0 » : comme au départ.
+const CALER: &str = "caler:";
+const CALAGES: [(i32, &str); 7] = [
+    (-50, "Musique 5 secondes plus tôt"),
+    (-10, "Musique 1 seconde plus tôt"),
+    (-1, "Musique un peu plus tôt"),
+    (1, "Musique un peu plus tard"),
+    (10, "Musique 1 seconde plus tard"),
+    (50, "Musique 5 secondes plus tard"),
+    (0, "Comme au départ"),
+];
 
 pub struct Menu {
     tout: MenuTauri<Wry>,
@@ -19,13 +33,15 @@ pub struct Menu {
     personnages: Submenu<Wry>,
     /// Mode, lueur et écart des pieds : grisé pour un dessin.
     modele_3d: Submenu<Wry>,
+    /// Grisé aussi : un dessin ne danse pas.
+    danses: Submenu<Wry>,
     /// Les lignes à cocher des sous-menus Taille et Modèle 3D.
     lignes: Vec<CheckMenuItem<Wry>>,
     pub version: MenuItem<Wry>,
 }
 
 impl Menu {
-    /// Le sous-menu des personnages reste à remplir.
+    /// Les sous-menus des personnages et des danses restent à remplir.
     pub fn new(app: &App, choix: &Choix) -> tauri::Result<Self> {
         let ligne = |id: &str, texte: &str| MenuItem::with_id(app, id, texte, true, None::<&str>);
         let actif = app.autolaunch().is_enabled().unwrap_or(false);
@@ -47,6 +63,7 @@ impl Menu {
             &lueur,
             &sous_menu("Écart des pieds", true, &ecarts)?,
         ])?;
+        let danses = Submenu::new(app, "Danse", choix.en_3d())?;
         let version = ligne(maj::LIGNE, "Chercher une nouvelle version")?;
         let tout = MenuTauri::with_items(
             app,
@@ -58,6 +75,7 @@ impl Menu {
                 &personnages,
                 &sous_menu("Taille", true, &tailles)?,
                 &modele_3d,
+                &danses,
                 &PredefinedMenuItem::separator(app)?,
                 &demarrage,
                 &ligne("capteurs", "Relancer LibreHardwareMonitor")?,
@@ -73,6 +91,7 @@ impl Menu {
             demarrage,
             personnages,
             modele_3d,
+            danses,
             lignes: [tailles, ecarts, modes, vec![lueur]].concat(),
             version,
         })
@@ -88,10 +107,43 @@ impl Menu {
             let _ = ligne.set_checked(choix.coche(ligne.id().as_ref()));
         }
         let _ = self.modele_3d.set_enabled(choix.en_3d());
+        let _ = self.danses.set_enabled(choix.en_3d());
+    }
+
+    pub fn remplir(&self, app: &AppHandle, bureau: &Bureau) -> tauri::Result<()> {
+        self.remplir_personnages(app, bureau)?;
+        self.remplir_danses(app, bureau)
+    }
+
+    fn remplir_danses(&self, app: &AppHandle, bureau: &Bureau) -> tauri::Result<()> {
+        let menu = &self.danses;
+        while menu.remove_at(0)?.is_some() {}
+        let ligne = |id: &str, texte: &str, actif| MenuItem::with_id(app, id, texte, actif, None::<&str>);
+        let noms = danses::lister(&bureau.dossier_danses());
+        for nom in &noms {
+            menu.append(&ligne(&format!("{DANSE}{nom}"), &nom.replace('&', "&&"), true)?)?;
+        }
+        if !noms.is_empty() {
+            let calages = Submenu::new(app, "Caler la musique", danses::derniere().is_some())?;
+            for (de, texte) in CALAGES {
+                calages.append(&ligne(&format!("{CALER}{de}"), texte, true)?)?;
+            }
+            menu.append_items(&[
+                &PredefinedMenuItem::separator(app)?,
+                &ligne("arreter-danse", "Arrêter la danse", danses::en_cours())?,
+                &calages,
+                &PredefinedMenuItem::separator(app)?,
+            ])?;
+        }
+        menu.append_items(&[
+            &ligne("ajouter-danse", "Ajouter une danse…", true)?,
+            &ligne("dossier-danses", "Ouvrir le dossier des danses", true)?,
+            &ligne("aide-danses", "Où trouver des danses ?", true)?,
+        ])
     }
 
     /// Les dessins, les modèles 3D du dossier, puis de quoi en ajouter.
-    pub fn remplir_personnages(&self, app: &AppHandle, bureau: &Bureau) -> tauri::Result<()> {
+    fn remplir_personnages(&self, app: &AppHandle, bureau: &Bureau) -> tauri::Result<()> {
         let choix = ouvrir(&bureau.choix).clone();
         let menu = &self.personnages;
         while menu.remove_at(0)?.is_some() {}
@@ -163,15 +215,43 @@ pub fn clic(app: &AppHandle, id: &str) {
             let app = app.clone();
             std::thread::spawn(move || ajouter_modele(&app));
         }
-        "dossier" => {
-            let dossier = app.state::<Bureau>().dossier_modeles();
-            let _ = fs::create_dir_all(&dossier);
-            explorer(dossier);
-        }
+        "dossier" => montrer_dossier(app.state::<Bureau>().dossier_modeles()),
         "aide-modeles" => explorer(AIDE_MODELES),
+        "ajouter-danse" => {
+            let app = app.clone();
+            std::thread::spawn(move || ajouter_danse(&app));
+        }
+        "arreter-danse" => danses::arreter(),
+        "dossier-danses" => montrer_dossier(app.state::<Bureau>().dossier_danses()),
+        "aide-danses" => explorer(AIDE_DANSES),
         "quitter" => app.exit(0),
         _ if minuteur::choisir(id) => {}
-        _ => choisir(app, id),
+        _ => match (id.strip_prefix(DANSE), id.strip_prefix(CALER)) {
+            (Some(nom), _) => jouer_danse(app, nom),
+            (_, Some(de)) => caler(app, de.parse().unwrap_or(0)),
+            _ => choisir(app, id),
+        },
+    }
+}
+
+fn montrer_dossier(dossier: PathBuf) {
+    let _ = fs::create_dir_all(&dossier);
+    explorer(dossier);
+}
+
+/// Avec « Arrêter la danse » et « Caler la musique », qui n'étaient pas toujours actifs.
+fn jouer_danse(app: &AppHandle, nom: &str) {
+    let bureau = app.state::<Bureau>();
+    danses::jouer(nom);
+    let _ = bureau.menu.remplir_danses(app, &bureau);
+}
+
+fn caler(app: &AppHandle, de: i32) {
+    let bureau = app.state::<Bureau>();
+    let mut choix = ouvrir(&bureau.choix);
+    if let Some(danse) = danses::derniere() {
+        choix.caler(&danse, de);
+        choix.garder(&bureau.dossier);
     }
 }
 
@@ -186,16 +266,38 @@ fn prevenir(texte: &str) {
 }
 
 fn ajouter_modele(app: &AppHandle) {
-    let Some(fichier) = modeles::choisir_fichier() else { return };
+    let Some(fichier) = modeles::choisir_fichier(modeles::PERSONNAGE) else { return };
     let bureau = app.state::<Bureau>();
     let accord = |question: &str| boite(question, MB_YESNO | MB_ICONQUESTION) == IDYES;
     match modeles::importer(&fichier, &bureau.dossier_modeles(), accord, modeles::telecharger) {
         Ok(None) => {}
         Ok(Some((nom, fiche))) => {
             choisir(app, &format!("{MODELE}{nom}"));
-            let _ = bureau.menu.remplir_personnages(app, &bureau);
+            let _ = bureau.menu.remplir(app, &bureau);
             prevenir(&fiche.resume(&nom));
         }
+        Err(raison) => prevenir(&raison),
+    }
+}
+
+/// Un pack de danse vient rarement avec sa musique : on la prend si elle est à côté, sinon on la demande.
+fn ajouter_danse(app: &AppHandle) {
+    let Some(fichier) = modeles::choisir_fichier(modeles::DANSE) else { return };
+    if let Err(raison) = danses::controler(&fichier) {
+        return prevenir(&raison);
+    }
+    let oui = |question: &str| boite(question, MB_YESNO | MB_ICONQUESTION) == IDYES;
+    let voisine = danses::musique_voisine(&fichier).filter(|musique| {
+        let nom = musique.file_name().unwrap_or_default().to_string_lossy();
+        oui(&format!("Cette musique est à côté de la danse :\n\n{nom}\n\nEst-ce la bonne ?"))
+    });
+    let musique = voisine.or_else(|| {
+        let question = "Avez-vous la musique de cette danse, en .mp3 ou en .wav par exemple ?\n\nSinon, elle dansera sans musique.";
+        if oui(question) { modeles::choisir_fichier(modeles::MUSIQUE) } else { None }
+    });
+    let bureau = app.state::<Bureau>();
+    match danses::importer(&fichier, musique.as_deref(), &bureau.dossier_danses()) {
+        Ok(nom) => jouer_danse(app, &nom),
         Err(raison) => prevenir(&raison),
     }
 }
@@ -209,6 +311,9 @@ fn choisir(app: &AppHandle, id: &str) {
         }
         choix.clone() // les pages voient le nouveau personnage en lisant l'état, dans la seconde
     };
+    if id.starts_with(MODELE) || PERSONNAGES.iter().any(|(cle, _)| *cle == id) {
+        danses::arreter(); // c'est un autre qui dansait
+    }
     bureau.menu.cocher(&choix);
     choix.garder(&bureau.dossier);
     if let Some(f) = app.get_webview_window(PERSONNAGE) {

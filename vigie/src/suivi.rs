@@ -139,7 +139,7 @@ pub fn suivre(f: WebviewWindow, dossier: &Path, ecrite: (i32, i32)) -> tauri::Re
                 }
             }
             // Accoudée, elle reste où on l'a glissée ; en promenade, le disque écrirait à chaque pas
-            let a_garder = !promenade.promeneur.actif() || ouvrir(&bureau.choix).mode() == Mode::Tete;
+            let a_garder = !promenade.promeneur.actif() || bureau.mode() == Mode::Tete;
             position.noter(dt, (cadre.left, cadre.top), a_garder);
         }
     });
@@ -236,10 +236,7 @@ impl Promenade {
         let Releve { souris, cadre, echelle, .. } = *releve;
         self.trace.noter(dt, souris.x.into(), souris.y.into());
         let bureau = f.state::<Bureau>();
-        let (mode, en_3d) = {
-            let choix = ouvrir(&bureau.choix);
-            (choix.mode(), choix.en_3d())
-        };
+        let (mode, en_3d) = (bureau.mode(), ouvrir(&bureau.choix).en_3d());
         let g = ouvrir(&bureau.reperes).gabarit(echelle);
         if g.taille < 1.0 {
             // Un dessin, ou un modèle 3D qui se prépare : pas de promenade

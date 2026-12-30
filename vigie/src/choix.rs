@@ -31,6 +31,7 @@ pub const MODES: [(&str, &str, Mode); 6] = [
     ("mode-aventure", "Aventure : saute et grimpe partout", Mode::Aventure),
     ("mode-chipie", "Chipie : l'aventure, et des bêtises", Mode::Chipie),
 ];
+const CALAGE_MAX: i32 = 600; // une minute
 /// La lueur qui dit la température autour d'un modèle 3D : inutile à qui a déjà la LED.
 pub const LUEUR: &str = "lueur";
 
@@ -45,6 +46,8 @@ pub struct Choix {
     tailles: BTreeMap<String, u32>,
     /// L'écart des pieds de chaque modèle 3D, s'il n'est pas normal.
     pieds: BTreeMap<String, i32>,
+    /// De combien la musique de chaque danse part après elle, en dixièmes de seconde.
+    calages: BTreeMap<String, i32>,
     mode: String,
     pub lueur: bool,
 }
@@ -56,6 +59,7 @@ impl Default for Choix {
             taille: 4,
             tailles: BTreeMap::new(),
             pieds: BTreeMap::new(),
+            calages: BTreeMap::new(),
             mode: MODES[0].0.into(),
             lueur: true,
         }
@@ -88,6 +92,17 @@ impl Choix {
 
     pub fn pieds(&self) -> i32 {
         self.pieds.get(&self.personnage).copied().unwrap_or(0)
+    }
+
+    pub fn calage(&self, danse: &str) -> i32 {
+        self.calages.get(danse).copied().unwrap_or(0)
+    }
+
+    /// 0 : comme au départ.
+    pub fn caler(&mut self, danse: &str, de: i32) {
+        let calage = if de == 0 { 0 } else { (self.calage(danse) + de).clamp(-CALAGE_MAX, CALAGE_MAX) };
+        self.calages.insert(danse.into(), calage);
+        self.calages.retain(|_, calage| *calage != 0);
     }
 
     pub fn mode(&self) -> Mode {
@@ -158,6 +173,13 @@ mod tests {
         assert!(choix.appliquer("gabie"));
         assert_eq!(choix.mode(), Mode::Simple);
         assert!(choix.appliquer("miku") && choix.taille() == 12);
+        // Chaque danse a son calage
+        [10, 10, -1].into_iter().for_each(|de| choix.caler("Valse", de));
+        assert_eq!((choix.calage("Valse"), choix.calage("Polka")), (19, 0));
+        choix.caler("Polka", -9999);
+        assert_eq!(choix.calage("Polka"), -CALAGE_MAX);
+        choix.caler("Polka", 0);
+        assert!(choix.calages.len() == 1);
         // La lueur : allumée pour qui a un choix.json d'avant, puis retenue
         assert!(choix.coche(LUEUR) && choix.appliquer(LUEUR) && !choix.coche(LUEUR));
         let mut relu: Choix = serde_json::from_str(&serde_json::to_string(&choix).unwrap()).unwrap();

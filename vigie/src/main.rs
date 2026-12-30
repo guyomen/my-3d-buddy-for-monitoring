@@ -7,6 +7,7 @@ mod choix;
 mod commun;
 mod config;
 mod console;
+mod danses;
 mod ecran;
 mod etat;
 mod fenetres;
@@ -61,6 +62,9 @@ fn main() {
             fenetres::lacher,
             fenetres::mesures,
             fenetres::modele,
+            fenetres::danse,
+            fenetres::musique,
+            fenetres::danse_finie,
             fenetres::menu,
             reglages::lire_reglages,
             reglages::enregistrer_reglages,

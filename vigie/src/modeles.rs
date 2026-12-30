@@ -10,7 +10,6 @@ use std::time::Duration;
 use windows_sys::Win32::UI::Controls::Dialogs::{
     GetOpenFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_HIDEREADONLY, OFN_NOCHANGEDIR, OPENFILENAMEW,
 };
-use windows_sys::w;
 
 const TAILLE_MAX: u64 = 200 << 20;
 const IMAGE_MAX: u64 = 30 << 20;
@@ -26,9 +25,14 @@ pub struct Fiche {
 }
 
 pub fn lister(dossier: &Path) -> Vec<String> {
+    lister_par_genre(dossier, "vrm")
+}
+
+/// Les noms des fichiers de ce genre, dans l'ordre alphabétique.
+pub fn lister_par_genre(dossier: &Path, genre: &str) -> Vec<String> {
     let fichiers = fs::read_dir(dossier).into_iter().flatten().flatten().map(|f| f.path());
     let mut noms: Vec<String> = fichiers
-        .filter(|f| f.is_file() && f.extension().is_some_and(|e| e.eq_ignore_ascii_case("vrm")))
+        .filter(|f| f.is_file() && f.extension().is_some_and(|e| e.eq_ignore_ascii_case(genre)))
         .filter_map(|f| f.file_stem()?.to_str().map(String::from))
         .collect();
     noms.sort_by_key(|nom| nom.to_lowercase());
@@ -71,10 +75,7 @@ pub fn importer(
     }
     let origine = source.file_stem().and_then(|n| n.to_str()).unwrap_or_default();
     let base = [modele.fiche.titre.as_str(), origine].into_iter().map(nom_de_fichier).find(|n| !n.is_empty());
-    let base = base.unwrap_or_else(|| "Personnage".into());
-    let pris = lister(dossier);
-    let libre = |nom: &String| !pris.iter().any(|p| p.to_lowercase() == nom.to_lowercase());
-    let nom = std::iter::once(base.clone()).chain((2..).map(|i| format!("{base} {i}"))).find(libre).unwrap_or(base);
+    let nom = nom_libre(&base.unwrap_or_else(|| "Personnage".into()), &lister(dossier));
     let (arrivee, partiel) = (dossier.join(format!("{nom}.vrm")), dossier.join("copie.partiel"));
     fs::create_dir_all(dossier)
         .and_then(|()| {
@@ -117,8 +118,15 @@ fn distante(element: &Value) -> bool {
     element["uri"].as_str().is_some_and(|u| !u.starts_with("data:"))
 }
 
+/// « Nom », ou « Nom 2 » s'il est pris…
+pub fn nom_libre(base: &str, pris: &[String]) -> String {
+    let libre = |nom: &String| !pris.iter().any(|p| p.to_lowercase() == nom.to_lowercase());
+    let noms = std::iter::once(base.to_string()).chain((2..).map(|i| format!("{base} {i}")));
+    noms.into_iter().find(libre).unwrap_or_else(|| base.into())
+}
+
 /// Sans ce que Windows refuse dans un nom de fichier.
-fn nom_de_fichier(texte: &str) -> String {
+pub fn nom_de_fichier(texte: &str) -> String {
     let propre: String =
         texte.chars().map(|c| if c.is_control() || r#"<>:"/\|?*&"#.contains(c) { ' ' } else { c }).collect();
     let court: String = propre.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(40).collect();
@@ -222,18 +230,26 @@ impl Fiche {
     }
 }
 
+/// Le titre de la fenêtre « Ouvrir », le nom de ce qu'on y cherche, et les fichiers montrés.
+pub const PERSONNAGE: [&str; 3] = ["Choisir un personnage 3D (.vrm)", "Personnages 3D (*.vrm)", "*.vrm"];
+pub const DANSE: [&str; 3] = ["Choisir une danse (.vmd)", "Danses de MikuMikuDance (*.vmd)", "*.vmd"];
+pub const MUSIQUE: [&str; 3] =
+    ["Choisir la musique de cette danse", "Musiques (*.mp3, *.wav…)", "*.mp3;*.wav;*.ogg;*.m4a;*.flac"];
+
 /// La fenêtre « Ouvrir » de Windows. Bloque jusqu'au choix : à appeler dans un fil à part.
-pub fn choisir_fichier() -> Option<PathBuf> {
+pub fn choisir_fichier([titre, nom, fichiers]: [&str; 3]) -> Option<PathBuf> {
+    let en_large = |texte: String| texte.encode_utf16().collect::<Vec<u16>>();
+    let (titre, filtre) = (en_large(format!("{titre}\0")), en_large(format!("{nom}\0{fichiers}\0\0")));
     let mut chemin = [0u16; 2048];
     // SAFETY : une structure de nombres et de pointeurs, où zéro veut dire « rien »
     let mut demande: OPENFILENAMEW = unsafe { std::mem::zeroed() };
     demande.lStructSize = size_of::<OPENFILENAMEW>() as u32;
-    demande.lpstrFilter = w!("Personnages 3D (*.vrm)\0*.vrm\0");
-    demande.lpstrTitle = w!("Choisir un personnage 3D (.vrm)");
+    demande.lpstrFilter = filtre.as_ptr();
+    demande.lpstrTitle = titre.as_ptr();
     demande.lpstrFile = chemin.as_mut_ptr();
     demande.nMaxFile = chemin.len() as u32;
     demande.Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR;
-    // SAFETY : les textes sont constants et `chemin` vit plus longtemps que l'appel
+    // SAFETY : les textes, terminés par zéro, et `chemin` vivent plus longtemps que l'appel
     let choisi = unsafe { GetOpenFileNameW(&mut demande) } != 0;
     let fin = chemin.iter().position(|c| *c == 0)?;
     choisi.then(|| PathBuf::from(String::from_utf16_lossy(&chemin[..fin])))

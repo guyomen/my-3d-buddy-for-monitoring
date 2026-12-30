@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { creerBulle } from "../pages/js/bulle.js";
 import { creerCaresse } from "../pages/js/caresse.js";
 import { morceaux } from "../pages/js/courbes.js";
+import { lisser } from "../pages/js/danse.js";
 import { debit, degres, ghz, go, goSur, insecable } from "../pages/js/format.js";
 import { humeurDe } from "../pages/js/humeurs.js";
 import { boucheA, paroles, syllabes } from "../pages/js/sons.js";
@@ -40,6 +41,17 @@ test("la bouche suit la voix", () => {
   assert.deepEqual(a(phrase.dites[1].debut + 0.01), { voyelle: "a" });
   assert.equal(a(phrase.duree), null);
   assert.equal(boucheA(paroles("… !"), 0), null);
+});
+
+test("la danse suit l'horloge du son, sans ses à-coups", () => {
+  let t = 100, saut = 0;
+  const son = () => Math.floor((t - 100) / 0.03) * 0.03 + saut, heure = lisser(() => (t < 101 ? null : son()), () => t);
+  assert.equal(heure(), null);                                   // le son n'a pas commencé
+  let avant = null, pire = 0;
+  for (t = 101; t < 110; t += 1 / 60) { const h = heure(); if (t > 103) pire = Math.max(pire, Math.abs(h - avant - 1 / 60)); avant = h; }
+  assert.ok(pire < 0.003 && Math.abs(avant - son()) < 0.04, `${pire}`);
+  saut = 5;                                                      // un vrai décalage se rattrape d'un coup
+  assert.ok(Math.abs(heure() - son()) < 0.01);
 });
 
 test("une veille du PC coupe la courbe", () => {
