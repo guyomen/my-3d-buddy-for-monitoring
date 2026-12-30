@@ -2,13 +2,14 @@
 //! donne ce que Windows et la surveillance savent.
 use crate::annonces::{self, Quand};
 use crate::capteurs::Mesures;
-use crate::commun::explorer;
+use crate::commun::{self, explorer};
 use crate::config::Seuils;
 use crate::moniteur::{Instantane, Vue};
-use crate::{inventaire, memoire};
+use crate::{ia, inventaire, memoire};
 use serde::Serialize;
 use std::ffi::OsString;
 use std::path::PathBuf;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder};
 
@@ -556,8 +557,11 @@ pub fn resume(constats: &[Constat]) -> String {
 
 const FENETRE: &str = "audit";
 static EN_COURS: AtomicBool = AtomicBool::new(false);
+static EXPLICATION: AtomicBool = AtomicBool::new(false);
+/// Les constats du dernier audit fini : ce que l'IA explique vient d'ici, jamais de la page.
+static DERNIER: Mutex<Option<Vec<Constat>>> = Mutex::new(None);
 
-/// Tenu tant qu'un audit tourne, et rendu même s'il plante.
+/// Tenu tant qu'un audit ou une explication tourne, et rendu même sur une panne.
 struct Tour<'a>(&'a AtomicBool);
 
 impl<'a> Tour<'a> {
@@ -610,9 +614,40 @@ pub async fn faire_audit(vue: State<'_, Vue>) -> Result<Vec<Constat>, String> {
         let releves = Releves { instantane: vue.instantane(), pires, minutes, seuils: vue.cfg().seuils };
         let constats = examiner(&inventaire, &releves);
         annonces::annoncer(&resume(&constats), Quand::Aussitot);
+        *commun::ouvrir(&DERNIER) = Some(constats.clone());
         constats
     });
     audit.await.map_err(|_| "L'audit s'est arrêté en route. Cliquez sur « Refaire ».".into())
+}
+
+/// La page le redemande à chaque audit : le réglage a pu changer.
+#[tauri::command]
+pub fn ia_choisie(vue: State<'_, Vue>) -> bool {
+    !vue.cfg().ia.modele.is_empty()
+}
+
+#[tauri::command]
+pub async fn expliquer_audit(vue: State<'_, Vue>) -> Result<ia::Avis, String> {
+    let Some(tour) = Tour::prendre(&EXPLICATION) else {
+        return Err("L'IA écrit déjà une explication. Attendez qu'elle ait fini, puis réessayez.".into());
+    };
+    let vue = vue.inner().clone();
+    let explication = tauri::async_runtime::spawn_blocking(move || {
+        let _tour = tour;
+        let dernier = commun::ouvrir(&DERNIER).clone(); // le verrou est rendu avant d'attendre l'IA
+        expliquer(dernier, |constats| {
+            let gpu = vue.instantane().releve.and_then(|r| r.gpu);
+            ia::expliquer(&vue.cfg().ia.modele, constats, gpu.as_ref())
+        })
+    });
+    explication.await.map_err(|_| "L'explication s'est arrêtée en route. Réessayez.".to_string())?
+}
+
+fn expliquer(
+    dernier: Option<Vec<Constat>>,
+    ia: impl FnOnce(&[Constat]) -> Result<ia::Avis, String>,
+) -> Result<ia::Avis, String> {
+    ia(&dernier.ok_or("Faites d'abord un audit : cliquez sur « Refaire ».")?)
 }
 
 /// La liste fixe de ce que les boutons ouvrent : la page ne donne que le nom d'un constat, jamais une adresse.
@@ -1079,5 +1114,16 @@ pub(crate) mod tests {
             panic!("l'audit plante");
         });
         assert!(plantage.is_err() && Tour::prendre(&occupe).is_some());
+    }
+
+    #[test]
+    fn sans_audit_l_ia_n_est_pas_appelee() {
+        let erreur = expliquer(None, |_| panic!("aucun appel attendu")).unwrap_err();
+        assert!(erreur.contains("d'abord un audit"), "{erreur}");
+        let recus = expliquer(Some(tout_va_mal()), |constats| {
+            assert_eq!(constats.len(), tout_va_mal().len());
+            Ok(ia::Avis::default())
+        });
+        assert_eq!(recus, Ok(ia::Avis::default()));
     }
 }

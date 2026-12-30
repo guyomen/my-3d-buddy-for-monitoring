@@ -32,6 +32,9 @@ signaux = true            # pour un minuteur, un message du téléphone, ou un p
 voix = true               # elle babille ce qu'elle a à dire, comme dans un jeu vidéo
 volume = 50               # %, de 0 à 100
 
+[ia]                      # une IA sur ce PC (Ollama) peut expliquer l'audit ; rien ne sort du PC
+modele = ""               # par exemple "qwen3.5:9b" ; vide : pas d'IA
+
 [led]                     # une vraie LED : station JDR (ESP32) ou votre propre montage, voir README.md
 active = false
 adresse = "jdr-station.local"     # ou son adresse IP

@@ -12,7 +12,6 @@ mod danses;
 mod ecran;
 mod etat;
 mod fenetres;
-#[allow(dead_code)] // rien ne l'appelle avant la fenêtre et les réglages de l'IA
 mod ia;
 mod inventaire;
 mod led;
@@ -72,10 +71,13 @@ fn main() {
             fenetres::menu,
             audit::faire_audit,
             audit::ouvrir_audit,
+            audit::ia_choisie,
+            audit::expliquer_audit,
             reglages::lire_reglages,
             reglages::enregistrer_reglages,
             reglages::ouvrir_config,
             reglages::tester_led,
+            reglages::modeles_ia,
             telephone::lire_telephone,
             telephone::activer_telephone,
             telephone::changer_code,
@@ -104,6 +106,11 @@ fn main() {
             minuteur::demarrer(vue);
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("la vigie n'a pas pu démarrer");
+        .build(tauri::generate_context!())
+        .expect("la vigie n'a pas pu démarrer")
+        .run(|_, evenement| {
+            if let tauri::RunEvent::Exit = evenement {
+                ia::quitter();
+            }
+        });
 }

@@ -1,8 +1,9 @@
 //! La fenêtre des réglages. Elle écrit config.toml sans toucher à ce que l'utilisateur y a mis d'autre, puis applique
 //! le tout à la vigie en marche.
 use crate::commun;
-use crate::config::{self, Annonces, Capteurs, Config, Led, SURVEILLEES, Sons};
+use crate::config::{self, Annonces, Capteurs, Config, Ia, Led, SURVEILLEES, Sons};
 use crate::fenetres::Bureau;
+use crate::ia::{self, Modele};
 use crate::led;
 use crate::moniteur::Vue;
 use serde::{Deserialize, Serialize};
@@ -21,6 +22,7 @@ pub struct Saisie {
     led: Led,
     annonces: Annonces,
     sons: Sons,
+    ia: Ia,
 }
 
 /// Un champ vide : pas de seuil.
@@ -38,7 +40,7 @@ impl From<Config> for Saisie {
             Seuil { mesure: mesure.into(), attention: s.first().copied(), alerte: s.get(1).copied() }
         };
         let seuils = SURVEILLEES.into_iter().map(seuil).collect();
-        Saisie { seuils, capteurs: cfg.capteurs, led: cfg.led, annonces: cfg.annonces, sons: cfg.sons }
+        Saisie { seuils, capteurs: cfg.capteurs, led: cfg.led, annonces: cfg.annonces, sons: cfg.sons, ia: cfg.ia }
     }
 }
 
@@ -103,6 +105,12 @@ pub fn ouvrir_config(bureau: State<'_, Bureau>) -> Result<(), String> {
     Ok(())
 }
 
+/// La liste peut tarder : elle n'empêche pas la fenêtre de s'ouvrir.
+#[tauri::command]
+pub async fn modeles_ia() -> Result<Vec<Modele>, String> {
+    tauri::async_runtime::spawn_blocking(ia::modeles).await.map_err(|e| e.to_string())?
+}
+
 /// Avec les valeurs saisies, même pas encore enregistrées.
 #[tauri::command]
 pub async fn tester_led(adresse: String, intensite: f64) -> Result<(), String> {
@@ -147,7 +155,7 @@ fn enregistrer(dossier: &Path, saisie: &Saisie) -> Result<Config, String> {
 /// Ne change que les valeurs différentes : commentaires, ordre et sections restent ceux de l'utilisateur.
 fn modifier(texte: &str, saisie: &Saisie, ancien: &Config) -> Result<String, String> {
     let mut doc: DocumentMut = texte.parse().map_err(|e: toml_edit::TomlError| e.to_string())?;
-    let Saisie { capteurs: c, seuils, led: l, annonces: a, sons: s } = saisie;
+    let Saisie { capteurs: c, seuils, led: l, annonces: a, sons: s, ia: i } = saisie;
     let (vc, vl, va, vs) = (&ancien.capteurs, &ancien.led, &ancien.annonces, &ancien.sons);
     let mut changes: Vec<(&str, &str, Value)> = vec![];
     let mut noter = |change: bool, section, cle, valeur: Value| {
@@ -174,6 +182,7 @@ fn modifier(texte: &str, saisie: &Saisie, ancien: &Config) -> Result<String, Str
     noter(s.signaux != vs.signaux, "sons", "signaux", s.signaux.into());
     noter(s.voix != vs.voix, "sons", "voix", s.voix.into());
     noter(s.volume != vs.volume, "sons", "volume", nombre(s.volume));
+    noter(i.modele != ancien.ia.modele, "ia", "modele", i.modele.as_str().into());
     noter(l.active != vl.active, "led", "active", l.active.into());
     noter(l.adresse != vl.adresse, "led", "adresse", l.adresse.as_str().into());
     noter(l.intensite != vl.intensite, "led", "intensite", nombre(l.intensite));
@@ -257,6 +266,7 @@ mod tests {
         (s.seuils[0].attention, s.led.intensite, s.annonces.pause) = (Some(75.0), 40.0, 2.5);
         (s.seuils[6].attention, s.led.active) = (None, true);
         (s.sons.voix, s.sons.volume) = (false, 30.0);
+        s.ia.modele = "qwen3.5:9b".into();
         let cfg = enregistrer(&d, &s).unwrap();
         assert_eq!((cfg.seuils.cpu_temperature, cfg.led.intensite), (vec![75.0, 92.0], 40.0));
         let attendu = [
@@ -266,6 +276,7 @@ mod tests {
             ("pause = 0", "pause = 2.5"),
             ("voix = true ", "voix = false "),
             ("volume = 50", "volume = 30"),
+            ("modele = \"\"", "modele = \"qwen3.5:9b\""),
             ("active = false", "active = true"),
         ]
         .into_iter()

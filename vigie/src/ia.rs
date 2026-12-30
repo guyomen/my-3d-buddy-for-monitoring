@@ -2,6 +2,7 @@
 //! contrôlé ici avant d'être montré ; rien ne sort du PC.
 use crate::audit::{Constat, Gravite};
 use crate::capteurs::Gpu;
+use crate::commun;
 use crate::ecran;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -9,13 +10,19 @@ use std::collections::BTreeSet;
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+use std::sync::Mutex;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 const ICI: &str = "127.0.0.1:11434";
-const MARGE: f64 = 1.0; // Go de mémoire à garder libres en plus du modèle
+const SANS_FENETRE: u32 = 0x0800_0000;
+/// Le numéro de l'Ollama lancé par la vigie, tant que sa garde existe : quitter ne doit pas le laisser.
+static LANCE: Mutex<Option<u32>> = Mutex::new(None);
+/// Go de mémoire à garder libres en plus du modèle. Peu : sur la carte, il prend déjà moins que la taille annoncée.
+const MARGE: f64 = 0.3;
+const CONTEXTE: u64 = 4096;
 const LONGUEUR: usize = 400; // caractères
-const INTERDITS: [&str; 5] = ["registre", "regedit", "bios", "service", "pilote"];
+const INTERDITS: [&str; 7] = ["registre", "regedit", "bios", "uefi", "service", "pilote", "driver"];
 const CONSIGNE: &str = "Vous êtes la vigie, un petit personnage qui surveille un PC Windows. Vous expliquez en français simple \
     un audit déjà fait, à quelqu'un qui n'est pas informaticien. Servez-vous uniquement des constats donnés : aucun chiffre, \
     réglage, logiciel ou conseil qui n'y figure pas. synthese : deux phrases. conseils : un par constat, avec une ou deux \
@@ -47,12 +54,14 @@ struct Ollama {
     long: Duration,
     demarrage: Duration,
     vidage: Duration,
+    lance: &'static Mutex<Option<u32>>,
 }
 
 impl Ollama {
     fn ici() -> Self {
         let s = Duration::from_secs;
-        Ollama { adresse: format!("http://{ICI}"), court: s(3), long: s(120), demarrage: s(15), vidage: s(5) }
+        let adresse = format!("http://{ICI}");
+        Ollama { adresse, court: s(3), long: s(120), demarrage: s(15), vidage: s(5), lance: &LANCE }
     }
 
     /// `corps` : envoyé en POST ; sans lui, GET.
@@ -88,21 +97,42 @@ impl Ollama {
             let go = m["size"].as_f64().unwrap_or(0.0) / f64::from(1 << 30);
             Some(Modele { nom: m["name"].as_str()?.into(), go })
         };
-        Ok(modeles.iter().filter_map(lire).collect())
+        Ok(modeles.iter().filter(|m| !est_distant(m)).filter_map(lire).collect())
     }
+
+    /// La taille du contexte du modèle, s'il est déjà chargé.
+    fn charge(&self, modele: &str) -> Result<Option<u64>, String> {
+        let reponse = self.demander("/api/ps", None, self.court)?;
+        let charges = reponse["models"].as_array().ok_or(ILLISIBLE)?;
+        let lui = charges.iter().find(|m| m["name"] == modele);
+        Ok(lui.map(|m| m["context_length"].as_u64().unwrap_or(CONTEXTE)))
+    }
+}
+
+/// Ollama propose aussi des modèles « cloud » : ils enverraient l'audit sur Internet, alors qu'il ne doit pas sortir du PC.
+fn est_distant(m: &Value) -> bool {
+    let rempli = |cle: &str| m[cle].as_str().is_some_and(|v| !v.is_empty());
+    let nom = m["name"].as_str().unwrap_or_default();
+    rempli("remote_host") || rempli("remote_model") || nom.ends_with("-cloud") || nom.ends_with(":cloud")
 }
 
 /// Ne lance jamais Ollama : fermé, c'est une erreur.
 pub fn modeles() -> Result<Vec<Modele>, String> {
-    Ollama::ici().liste("/api/tags")
+    let fermes = |_| "Ollama n'est pas ouvert. Ouvrez-le pour voir vos modèles.".into();
+    Ollama::ici().liste("/api/tags").map_err(fermes)
 }
 
 trait Processus {
+    fn numero(&self) -> u32;
     fn fini(&mut self) -> bool;
     fn arreter(&mut self);
 }
 
 impl Processus for Child {
+    fn numero(&self) -> u32 {
+        self.id()
+    }
+
     fn fini(&mut self) -> bool {
         matches!(self.try_wait(), Ok(Some(_)))
     }
@@ -116,11 +146,10 @@ impl Processus for Child {
 type Lance = Result<Box<dyn Processus>, String>;
 
 fn lancer_ollama() -> Lance {
-    const SANS_FENETRE: u32 = 0x0800_0000;
     let programme = std::env::var_os("LOCALAPPDATA")
         .map(|d| PathBuf::from(d).join(r"Programs\Ollama\ollama.exe"))
         .filter(|p| p.is_file())
-        .ok_or("Ollama n'est pas installé sur ce PC.")?;
+        .ok_or("Je ne trouve pas Ollama. S'il est installé, ouvrez-le vous-même, puis réessayez.")?;
     let mut commande = Command::new(programme);
     // Un réglage de l'utilisateur pourrait le mettre ailleurs, ou l'ouvrir à tout le réseau
     commande.arg("serve").env("OLLAMA_HOST", ICI).creation_flags(SANS_FENETRE);
@@ -142,6 +171,7 @@ impl Drop for Garde<'_> {
     fn drop(&mut self) {
         // Déjà terminé : un autre Ollama avait pris le port, et celui qui répond n'est pas à nous
         if self.processus.fini() {
+            *commun::ouvrir(self.ollama.lance) = None;
             return;
         }
         // Décharger d'abord : sinon le sous-processus qui tient le modèle resterait orphelin
@@ -152,10 +182,26 @@ impl Drop for Garde<'_> {
             sleep(Duration::from_millis(100));
         }
         self.processus.arreter();
+        // Après l'arrêt seulement : quitter pendant le déchargement doit encore le trouver
+        *commun::ouvrir(o.lance) = None;
     }
 }
 
-/// Fait expliquer par l'IA les constats à voir. Bloque jusqu'à deux minutes.
+/// À la fermeture de la vigie, où la garde n'aura pas le temps de finir.
+pub fn quitter() {
+    arreter_avec_ses_enfants(&LANCE);
+}
+
+/// Par son numéro, jamais par son nom : un Ollama ouvert par l'utilisateur ne nous regarde pas. Ses enfants tiennent le
+/// modèle sur la carte graphique.
+fn arreter_avec_ses_enfants(lance: &Mutex<Option<u32>>) {
+    let Some(numero) = *commun::ouvrir(lance) else { return };
+    let mut commande = Command::new("taskkill");
+    commande.args(["/PID", &numero.to_string(), "/T", "/F"]).creation_flags(SANS_FENETRE);
+    let _ = commande.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+}
+
+/// Fait expliquer par l'IA les constats à voir. Bloque jusqu'à trois minutes.
 pub fn expliquer(modele: &str, constats: &[Constat], gpu: Option<&Gpu>) -> Result<Avis, String> {
     expliquer_avec(&Ollama::ici(), ecran::plein_ecran, lancer_ollama, modele, constats, gpu)
 }
@@ -178,12 +224,14 @@ fn expliquer_avec(
     }
     let mut _garde = None;
     if !o.repond() {
-        _garde = Some(Garde { ollama: o, modele, processus: lancer()? });
+        let processus = lancer()?;
+        *commun::ouvrir(o.lance) = Some(processus.numero());
+        _garde = Some(Garde { ollama: o, modele, processus });
         let fin = Instant::now() + o.demarrage;
         // Même si le nôtre s'arrête (port pris par un autre), il suffit qu'un Ollama réponde
         while !o.repond() {
             if Instant::now() >= fin {
-                return Err("Ollama ne répond pas. Fermez-le, puis réessayez.".into());
+                return Err("Ollama n'a pas démarré. Ouvrez-le vous-même, puis réessayez.".into());
             }
             sleep(Duration::from_millis(100));
         }
@@ -191,12 +239,13 @@ fn expliquer_avec(
     let presents = o.liste("/api/tags")?;
     let Some(choisi) = presents.iter().find(|m| m.nom == modele) else {
         return Err(format!(
-            "Le modèle « {modele} » n'est pas présent dans Ollama. Choisissez-en un autre dans les réglages."
+            "Je ne trouve pas le modèle « {modele} » sur ce PC. Ouvrez Ollama vous-même et réessayez, ou choisissez un \
+             autre modèle dans les réglages."
         ));
     };
-    let charge = o.liste("/api/ps")?.iter().any(|m| m.nom == modele);
+    let charge = o.charge(modele)?;
     // Déjà chargé : il est sur la carte, sa place est prise
-    if !charge {
+    if charge.is_none() {
         verifier_la_place(gpu, choisi.go)?;
     }
     let reponse = o.demander("/api/chat", Some(&demande(modele, &a_voir, charge)), o.long)?;
@@ -221,7 +270,8 @@ fn verifier_la_place(gpu: Option<&Gpu>, modele: f64) -> Result<(), String> {
     ))
 }
 
-fn demande(modele: &str, constats: &[&Constat], charge: bool) -> Value {
+/// `charge` : le contexte du modèle, s'il est déjà chargé.
+fn demande(modele: &str, constats: &[&Constat], charge: Option<u64>) -> Value {
     let ids: Vec<&str> = constats.iter().map(|c| c.id).collect();
     let envoyes: Vec<Value> = constats
         .iter()
@@ -239,10 +289,11 @@ fn demande(modele: &str, constats: &[&Constat], charge: bool) -> Value {
         "format": format,
         "stream": false,
         "think": false,
-        "options": {"temperature": 0.2, "num_ctx": 4096, "num_predict": 900},
+        // Un autre contexte ferait recharger le modèle ; trop peu de mots couperaient la réponse, et tout serait perdu
+        "options": {"temperature": 0.2, "num_ctx": charge.unwrap_or(CONTEXTE), "num_predict": 900.max(300 + 100 * ids.len())},
     });
     // Chargé par quelqu'un d'autre : on ne touche pas à la durée qu'il a choisie
-    if !charge {
+    if charge.is_none() {
         demande["keep_alive"] = json!(0);
     }
     demande
@@ -289,7 +340,17 @@ fn nombres(texte: &str) -> BTreeSet<String> {
         let chiffre = |j: usize| lettres.get(j).is_some_and(|c| c.is_numeric());
         chiffre(i) || (matches!(lettres[i], ',' | '.') && i > 0 && chiffre(i - 1) && chiffre(i + 1))
     };
-    let marques: String = (0..lettres.len()).map(|i| if dans_un_nombre(i) { lettres[i] } else { ' ' }).collect();
+    let chiffres = |plage: &mut dyn Iterator<Item = usize>| {
+        plage.take_while(|j| lettres.get(*j).is_some_and(|c| c.is_ascii_digit())).count()
+    };
+    // « 4 800 » et « 4800 » sont le même : l'espace des milliers disparaît
+    let milliers = |i: usize| {
+        lettres[i].is_whitespace()
+            && (1..=3).contains(&chiffres(&mut (0..i).rev()))
+            && chiffres(&mut (i + 1..lettres.len())) == 3
+    };
+    let garder = |i: usize| if dans_un_nombre(i) { lettres[i] } else { ' ' };
+    let marques: String = (0..lettres.len()).filter(|i| !milliers(*i)).map(garder).collect();
     let simple = |n: &str| match n.replace(',', ".") {
         n if n.contains('.') => n.trim_end_matches('0').trim_end_matches('.').into(),
         n => n,
@@ -312,8 +373,11 @@ fn champs<'a>(c: &&'a Constat) -> [&'a str; 3] {
 /// Le texte nettoyé, s'il ne dit rien que ses constats ne disent.
 fn controler(texte: &str, constats: &[&Constat]) -> Option<String> {
     let texte = texte.trim();
-    let permis: BTreeSet<String> =
+    let mut permis: BTreeSet<String> =
         constats.iter().flat_map(|c| champs(c).into_iter().chain([c.mesure.as_str()])).flat_map(nombres).collect();
+    if constats.len() > 1 {
+        permis.insert(constats.len().to_string()); // la synthèse : « 3 points à voir »
+    }
     // Jamais la mesure : elle cite des noms de dossiers et de programmes, qui autoriseraient ce qu'ils veulent
     let mots: BTreeSet<&str> = constats.iter().flat_map(champs).flat_map(interdits).collect();
     let bon = !texte.is_empty()
@@ -374,7 +438,8 @@ mod tests {
             }
         });
         let court = Duration::from_millis(500);
-        (Ollama { adresse, court, long: court, demarrage: court, vidage: court }, journal)
+        let lance = Box::leak(Box::default()); // à chaque faux serveur le sien : les tests tournent ensemble
+        (Ollama { adresse, court, long: court, demarrage: court, vidage: court, lance }, journal)
     }
 
     fn ok(v: Value) -> Replique {
@@ -392,7 +457,7 @@ mod tests {
 
     /// Un Ollama ouvert, avec le modèle présent (2 Go), chargé ou non.
     fn ordinaire(charge: bool, chat: Value) -> impl Fn(&str, usize) -> Replique + Send + 'static {
-        let entree = json!({"name": MODELE, "size": 2u64 << 30});
+        let entree = json!({"name": MODELE, "size": 2u64 << 30, "context_length": 16384});
         move |chemin, _| match chemin {
             "/api/tags" => ok(json!({"models": [entree]})),
             "/api/ps" => ok(json!({"models": if charge { vec![entree.clone()] } else { vec![] }})),
@@ -481,7 +546,9 @@ mod tests {
         let (o, journal) = faux(ordinaire(true, avis("Voilà.", &[])));
         // La carte est pleine, mais c'est lui qui la remplit
         assert!(essayer(&o, Some(&carte(7.9))).is_ok());
-        assert!(envoi(&journal, "/api/chat").get("keep_alive").is_none());
+        let d = envoi(&journal, "/api/chat");
+        assert!(d.get("keep_alive").is_none());
+        assert_eq!(d["options"]["num_ctx"], 16384); // sinon, Ollama le rechargerait
         assert!(!chemins(&journal).contains(&"/api/generate".into()));
     }
 
@@ -495,10 +562,10 @@ mod tests {
         assert!(chemins(&journal).is_empty());
         let absent = expliquer_avec(&o, || false, jamais, "gros:70b", &constats(), None);
         assert!(absent.unwrap_err().contains("gros:70b"));
-        let pleine = essayer(&o, Some(&carte(5.5))).unwrap_err(); // 2,5 Go libres, il en faut 3
-        assert!(pleine.contains("2,5 Go, il en faut 3,0"), "{pleine}");
+        let pleine = essayer(&o, Some(&carte(6.0))).unwrap_err(); // 2 Go libres, il en faut 2,3
+        assert!(pleine.contains("2,0 Go, il en faut 2,3"), "{pleine}");
         assert!(!chemins(&journal).contains(&"/api/chat".into()));
-        assert!(essayer(&o, Some(&carte(5.0))).is_ok()); // juste assez
+        assert!(essayer(&o, Some(&carte(5.6))).is_ok()); // juste assez
         let muette = Gpu { memoire_utilisee: None, ..carte(0.0) };
         assert!(essayer(&o, Some(&muette)).is_ok() && essayer(&o, None).is_ok());
     }
@@ -541,13 +608,37 @@ mod tests {
         assert_eq!(chemins(&journal), ["/api/tags"]);
     }
 
+    #[test]
+    fn jamais_un_modele_du_cloud() {
+        let modeles = json!({"models": [
+            {"name": "a:1b", "size": 384, "remote_host": "https://ollama.com"},
+            {"name": "b:1b", "size": 384, "remote_model": "b"},
+            {"name": "c:120b-cloud", "size": 384},
+            {"name": "d:cloud", "size": 384},
+            {"name": "ici:1b", "size": 384, "remote_host": ""},
+        ]});
+        let (o, journal) = faux(move |_, _| ok(modeles.clone()));
+        let noms: Vec<_> = o.liste("/api/tags").unwrap().into_iter().map(|m| m.nom).collect();
+        assert_eq!(noms, ["ici:1b"]);
+        for nom in ["a:1b", "b:1b", "c:120b-cloud", "d:cloud"] {
+            assert!(expliquer_avec(&o, || false, jamais, nom, &constats(), None).is_err(), "{nom}");
+        }
+        assert!(!chemins(&journal).contains(&"/api/chat".into()));
+    }
+
     /// Un faux processus qui note son arrêt à la suite des demandes reçues.
     struct Faux {
         journal: Journal,
         fini: bool,
     }
 
+    const NUMERO: u32 = 4242;
+
     impl Processus for Faux {
+        fn numero(&self) -> u32 {
+            NUMERO
+        }
+
         fn fini(&mut self) -> bool {
             self.fini
         }
@@ -580,7 +671,18 @@ mod tests {
             let fin = chemins(&journal);
             assert_eq!(fin[fin.len() - 3..], ["/api/generate", "/api/ps", "arret"]);
             assert_eq!(envoi(&journal, "/api/generate"), json!({"model": MODELE, "keep_alive": 0}));
+            assert_eq!(*o.lance.lock().unwrap(), None); // arrêté : plus rien à tuer en quittant
         }
+    }
+
+    #[test]
+    fn attend_que_le_modele_soit_decharge() {
+        let (o, journal) = faux(|chemin, fois| match chemin {
+            "/api/ps" if fois < 2 => ok(json!({"models": [{"name": MODELE}]})),
+            _ => ordinaire(false, json!({}))(chemin, fois),
+        });
+        drop(Garde { ollama: &o, modele: MODELE, processus: lanceur(&journal, false)().unwrap() });
+        assert_eq!(chemins(&journal), ["/api/generate", "/api/ps", "/api/ps", "/api/ps", "arret"]);
     }
 
     #[test]
@@ -589,13 +691,52 @@ mod tests {
         assert!(expliquer_avec(&o, || false, lanceur(&journal, true), MODELE, &constats(), None).is_ok());
         let vus = chemins(&journal);
         assert!(!vus.contains(&"arret".into()) && !vus.contains(&"/api/generate".into()));
+        assert_eq!(*o.lance.lock().unwrap(), None);
+    }
+
+    #[test]
+    fn le_numero_de_l_ollama_lance_est_retenu() {
+        for ferme in [true, false] {
+            let vus: Arc<Mutex<Vec<Option<u32>>>> = Arc::default();
+            let lance: &Mutex<Option<u32>> = Box::leak(Box::default());
+            let note = vus.clone();
+            let (mut o, journal) = faux(move |chemin, fois| {
+                if chemin == "/api/chat" {
+                    note.lock().unwrap().push(*lance.lock().unwrap());
+                }
+                let debut = if ferme { 0 } else { usize::MAX };
+                match chemin {
+                    "/api/version" if fois == debut => Some((503, "{}".into())),
+                    _ => ordinaire(false, avis("Voilà.", &[]))(chemin, fois),
+                }
+            });
+            o.lance = lance;
+            assert!(expliquer_avec(&o, || false, lanceur(&journal, false), MODELE, &constats(), None).is_ok());
+            // Ollama déjà ouvert : rien à nous, donc rien à tuer
+            assert_eq!(*vus.lock().unwrap(), [ferme.then_some(NUMERO)]);
+            assert_eq!(*lance.lock().unwrap(), None);
+        }
+    }
+
+    #[test]
+    fn quitter_arrete_le_processus_retenu() {
+        // Un petit processus à nous, avec un enfant (ping), qui durerait une demi-minute
+        let mut commande = Command::new("cmd");
+        commande.args(["/C", "ping -n 30 127.0.0.1"]).creation_flags(SANS_FENETRE);
+        let mut enfant = commande.stdin(Stdio::null()).stdout(Stdio::null()).spawn().unwrap();
+        arreter_avec_ses_enfants(&Mutex::new(None));
+        assert!(!enfant.fini());
+        arreter_avec_ses_enfants(&Mutex::new(Some(enfant.id())));
+        let debut = Instant::now();
+        assert!(!enfant.wait().unwrap().success());
+        assert!(debut.elapsed() < Duration::from_secs(5));
     }
 
     #[test]
     fn un_ollama_qui_ne_demarre_pas() {
         let (o, journal) = faux(|_, _| Some((503, "{}".into())));
         let r = expliquer_avec(&o, || false, lanceur(&journal, false), MODELE, &constats(), None);
-        assert!(r.unwrap_err().contains("ne répond pas"));
+        assert!(r.unwrap_err().contains("pas démarré"));
         assert_eq!(chemins(&journal).last().unwrap(), "arret");
         let absent = expliquer_avec(&o, || false, || Err("absent".into()), MODELE, &constats(), None);
         assert_eq!(absent, Err("absent".into()));
@@ -621,7 +762,11 @@ mod tests {
         let rond = constat("temporaire", "claude (18,0 Go), 100 fichiers.", "");
         assert!(controler("18 Go, 100 fichiers.", &[&rond]).is_some());
         assert!(controler("1 fichier.", &[&rond]).is_none() && controler("180 Go.", &[&rond]).is_none());
-        for invente in ["20 Go", "2 Go", "4 Go", "119852 fichiers", "Gagnez 30 %"] {
+        assert!(passe("119852 fichiers.") && passe("119\u{202f}852 fichiers."));
+        assert!(!passe("119 fichiers.") && !passe("852 fichiers.") && !passe("3 points à voir."));
+        let vitesse = constat("vitesse_ram", "Réglée à 4800 MHz, alors qu'elle est prévue pour 6000 MHz.", "");
+        assert!(controler("4 800 MHz au lieu de 6\u{a0}000.", &[&vitesse]).is_some());
+        for invente in ["20 Go", "2 Go", "4 Go", "Gagnez 30 %"] {
             assert!(!passe(invente), "{invente}");
         }
     }
@@ -657,7 +802,7 @@ mod tests {
     #[test]
     fn la_synthese_se_compare_a_tous_les_constats() {
         let c = constats();
-        let chat = avis("20,4 Go et 167 Go.", &[("disque", "20,4 Go.")]);
+        let chat = avis("2 points : 20,4 Go et 167 Go.", &[("disque", "20,4 Go.")]);
         let r = lire_avis(&chat, &[&c[0], &c[1]]).unwrap();
         assert!(r.synthese.is_some() && r.explications.is_empty());
     }

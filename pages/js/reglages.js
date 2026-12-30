@@ -1,6 +1,6 @@
 // La fenêtre des réglages : remplit les champs avec config.toml, puis demande à l'application de l'enregistrer.
 import { el } from "./dom.js";
-import { degres } from "./format.js";
+import { degres, go } from "./format.js";
 import { NOMS } from "./humeurs.js";
 import { parler, signaler } from "./sons.js";
 
@@ -10,9 +10,11 @@ const demander = (commande, details) => window.__TAURI__.core.invoke(commande, d
 // Les champs « section-clé » ; les seuils, eux, sont créés d'après les mesures reçues.
 const SECTIONS = { led: ["active", "adresse", "intensite"], annonces: ["bilan", "nouvelle_version", "pause"],
   sons: ["signaux", "voix", "volume"],
-  capteurs: ["url", "intervalle", "historique"] };
+  capteurs: ["url", "intervalle", "historique"], ia: ["modele"] };
 let origine = null;
 let mesures = [];
+// Un <select> n'en a pas : la valeur lue dans config.toml, comme pour les autres champs
+$("ia-modele").defaultValue = "";
 
 function creerSeuils(seuils) {
   mesures = seuils.map((s) => s.mesure);
@@ -35,6 +37,20 @@ function champs(valeurs) {
   ];
 }
 
+// La liste des modèles : « Aucune », ceux d'Ollama, et toujours le choisi et l'enregistré, même introuvables
+function proposer(modeles, voulu = $("ia-modele").value) {
+  const liste = $("ia-modele");
+  const absents = new Set([liste.defaultValue, voulu].filter((nom) => nom && !modeles.some((m) => m.nom === nom)));
+  liste.replaceChildren(el("option", { value: "", texte: "Aucune" }),
+    ...[...absents].map((nom) => el("option", { value: nom, texte: nom })),
+    ...modeles.map((m) => el("option", { value: m.nom, texte: `${m.nom} (${go(m.go)})` })));
+  liste.value = voulu;
+}
+
+let presents = [];
+// Ollama fermé : on garde ce qu'on avait
+const lister = () => demander("modeles_ia").then((modeles) => { presents = modeles; proposer(presents); }, () => {});
+
 // `lues` : les valeurs viennent du fichier. Un champ que l'utilisateur a déjà modifié garde alors sa saisie.
 function remplir(valeurs, lues) {
   for (const [champ, valeur] of champs(valeurs)) {
@@ -42,7 +58,11 @@ function remplir(valeurs, lues) {
       : ["value", "defaultValue", String(valeur ?? "")];
     const intact = champ[actuelle] === champ[reference] && !champ.validity.badInput;
     if (lues) champ[reference] = cle;
-    if (!lues || intact) champ[actuelle] = cle;
+    if (!lues || intact) {
+      // Une liste ne peut prendre qu'une valeur qu'elle propose
+      if (champ.id === "ia-modele") proposer(presents, cle);
+      else champ[actuelle] = cle;
+    }
   }
 }
 
@@ -84,6 +104,7 @@ function saisie() {
     sons: sons(),
     capteurs: { url: $("capteurs-url").value.trim(), intervalle: nombre("capteurs-intervalle", true),
       historique: nombre("capteurs-historique", true) },
+    ia: { modele: $("ia-modele").value },
   };
 }
 
@@ -134,5 +155,7 @@ $("ecouter").addEventListener("click", async () => {
 });
 
 // Le fichier a pu être modifié dans le Bloc-notes entre-temps
-window.addEventListener("focus", () => { if (origine) charger().catch((e) => dire(String(e), true)); });
+// Ollama a pu être ouvert entre-temps
+window.addEventListener("focus", () => { if (origine) charger().catch((e) => dire(String(e), true)); lister(); });
 charger().catch((e) => dire(String(e), true));
+lister();

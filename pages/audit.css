@@ -18,3 +18,8 @@
 #reste li:last-child { padding-bottom: 0; }
 #reste li span { display: block; color: var(--encre-2); font-size: 13px; }
 button[aria-disabled="true"] { opacity: .5; cursor: default; }
+/* Ce que l'IA écrit reste à part des textes des règles */
+#synthese { margin-bottom: 12px; }
+.constat .ia { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--grille); }
+.ia p { margin: 0; overflow-wrap: anywhere; }
+.ia .mention { color: var(--encre-2); font-size: 13px; }

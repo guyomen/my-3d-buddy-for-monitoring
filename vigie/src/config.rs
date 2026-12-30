@@ -25,6 +25,7 @@ pub struct Config {
     pub led: Led,
     pub annonces: Annonces,
     pub sons: Sons,
+    pub ia: Ia,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -84,6 +85,13 @@ pub struct Sons {
     pub signaux: bool,
     pub voix: bool,
     pub volume: f64,
+}
+
+/// L'IA sur ce PC qui explique l'audit ; sans modèle, elle est éteinte.
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Ia {
+    pub modele: String,
 }
 
 impl Seuils {
@@ -215,6 +223,8 @@ mod tests {
         let cfg = lire("[seuils]\nram = [50]").unwrap();
         assert_eq!((cfg.seuils.ram, cfg.etats.occupe), (vec![50.0], 60.0));
         assert!(!cfg.led.active); // un fichier d'avant la LED reste valable
+        assert_eq!(cfg.ia.modele, ""); // et d'avant l'IA
+        assert_eq!(lire("[ia]\nmodele = \"petit:1b\"").unwrap().ia.modele, "petit:1b");
     }
 
     #[test]

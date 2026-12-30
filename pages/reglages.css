@@ -5,23 +5,23 @@ form { display: grid; gap: 16px; }
 .carte h2 { margin-bottom: 8px; }
 .aide { margin: 0 0 8px; color: var(--encre-2); font-size: 13px; }
 
-input, button { font: inherit; color: inherit; }
-input[type="text"], input[type="number"], button {
+input, select, button { font: inherit; color: inherit; }
+input[type="text"], input[type="number"], select, button {
   border: 1px solid var(--axe); border-radius: 8px; background: var(--surface);
 }
-input[type="text"], input[type="number"] { min-width: 0; padding: 5px 8px; }
+input[type="text"], input[type="number"], select { min-width: 0; padding: 5px 8px; }
 input[type="number"] { width: 6.5em; }
 input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: var(--cpu); }
 input[type="range"] { flex: 0 1 220px; accent-color: var(--cpu); }
 button { padding: 6px 14px; cursor: pointer; }
 button.principal { border-color: var(--encre); background: var(--encre); color: var(--surface); font-weight: 600; }
 button:disabled { opacity: .5; cursor: default; }
-input:focus-visible, button:focus-visible { outline: 2px solid var(--cpu); outline-offset: 2px; }
+input:focus-visible, select:focus-visible, button:focus-visible { outline: 2px solid var(--cpu); outline-offset: 2px; }
 
 .champ {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; margin-top: 8px;
 }
-.champ input[type="text"] { flex: 1 1 260px; }
+.champ input[type="text"], .champ select { flex: 1 1 260px; }
 .coche { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
 .essai { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
 .essai p { margin: 0; font-size: 13px; }

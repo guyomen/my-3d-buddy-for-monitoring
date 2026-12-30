@@ -12,6 +12,7 @@
 <main>
   <h1>L'audit du PC</h1>
   <p id="etat" role="status"></p>
+  <section id="synthese" class="carte" hidden></section>
   <div id="constats"></div>
   <details id="reste" class="carte" hidden>
     <summary></summary>
@@ -19,6 +20,8 @@
   </details>
   <div class="pied">
     <p id="erreur" role="alert"></p>
+    <p id="ia" role="status"></p>
+    <button type="button" id="expliquer" hidden>Expliquer avec l'IA</button>
     <button type="button" id="refaire" class="principal">Refaire</button>
   </div>
 </main>

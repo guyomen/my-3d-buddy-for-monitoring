@@ -102,6 +102,17 @@ temporaires, les programmes au démarrage et quelques réglages de Windows. Pour
 et ce qu'on risque ; le bouton *Ouvrir*, quand il y en a un, mène au bon écran. Elle ne change et n'efface rien elle-même, et
 l'audit reste sur le PC.
 
+Une IA installée sur votre PC peut en plus l'expliquer avec des mots simples, si vous le voulez :
+
+1. Installez [Ollama](https://ollama.com/), puis dans un terminal : `ollama pull qwen3.5:9b`, environ 6 Go à télécharger, pour
+   une carte graphique de 8 Go. Pour une carte plus petite : `qwen3.5:4b`.
+2. Clic droit, *Réglages…*, *IA* : choisissez le modèle.
+3. Après un audit, cliquez sur *Expliquer avec l'IA*. Comptez environ 30 secondes, et quittez d'abord les jeux en plein écran.
+
+Si Ollama est fermé, elle le lance, puis l'arrête une fois la réponse écrite. Ce que l'IA écrit est marqué comme tel et peut se
+tromper ; les textes de la vigie restent affichés. Rien ne quitte le PC : les modèles « cloud » d'Ollama, qui passent par Internet,
+ne sont pas proposés.
+
 ## Sur le téléphone
 
 Une page web, pour un téléphone sur le même wifi : l'état du PC, et de quoi faire parler la vigie. Quelqu'un de la maison peut
