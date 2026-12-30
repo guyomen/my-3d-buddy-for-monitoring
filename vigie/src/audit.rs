@@ -320,7 +320,7 @@ fn temporaire(t: Option<&Temporaire>) -> Constat {
         Conseil {
             titre: "Les fichiers temporaires prennent de la place",
             pourquoi: "Des programmes les laissent derrière eux, et ils occupent le disque pour rien.",
-            action: "Ouvrez le dossier temporaire et supprimez ce qu'il contient. Passez ce que Windows refuse.",
+            action: "Ouvrez le dossier temporaire et supprimez ce qu'il contient. Si Windows refuse un fichier, laissez-le.",
             risque: "Fermez d'abord vos programmes : certains s'en servent.",
             ouvrir: true,
         },
@@ -1025,7 +1025,7 @@ pub(crate) mod tests {
     }
 
     /// Tout ce qui peut mal aller, d'un coup.
-    fn tout_va_mal() -> Vec<Constat> {
+    pub(crate) fn tout_va_mal() -> Vec<Constat> {
         let mut r = releves();
         for mesure in ["cpu_temperature", "gpu_temperature", "disque_temperature"] {
             r.pires.insert(mesure, Some(120.0));
