@@ -2,12 +2,14 @@ Un petit personnage flotte sur votre bureau et surveille le PC : températures, 
 
 ### Nouveau
 
-Tout concerne les modèles 3D (`.vrm`) :
+**Les modèles 3D (`.vrm`) jouent les danses de MikuMikuDance, avec leur musique.** Clic droit, *Danse*, *Ajouter une danse…* :
 
-- **Ils parlent avec la bouche**, qui suit la voix du personnage, même quand le son est coupé.
-- **Ils ont des objets en main** : un micro pour chanter quand le PC travaille, une longue-vue quand les capteurs sont introuvables, et un téléphone pour lire vos messages. Et un poireau, si le modèle s'appelle Miku.
-- **À la demande** : `--action poireau`, `chanter`, `lire` et `guetter`. Le poireau et le micro sont aussi dans la liste du téléphone.
-- **Corrigé** : au repos, la bouche de beaucoup de modèles restait entrouverte, et certains ne clignaient presque jamais des yeux.
+- Choisissez un fichier `.vmd`, puis sa chanson si vous l'avez (`.mp3`, `.wav`, `.ogg`, `.m4a` ou `.flac`).
+- La danse et la musique restent ensemble du début à la fin. Si votre version de la chanson ne part pas au bon moment : *Caler la musique*. C'est retenu pour chaque danse.
+- La bouche suit les paroles, si la danse les contient.
+- Rien ne se lance tout seul, et un jeu en plein écran arrête la musique.
+
+Aucune danse n'est fournie : [où en trouver](https://github.com/guyomen/my-3d-buddy-for-monitoring#les-danses).
 
 ### Installer
 
@@ -15,12 +17,13 @@ Tout concerne les modèles 3D (`.vrm`) :
 2. Il n'est pas signé. Si Windows affiche un avertissement : *Informations complémentaires*, puis *Exécuter quand même*.
 3. Il propose d'installer LibreHardwareMonitor, qui lit les capteurs. Répondez oui, puis *OK* quand celui-ci demande d'installer PawnIO, son pilote.
 
-Pour mettre à jour, installez la nouvelle version par-dessus : vos réglages et vos modèles 3D restent en place.
+Pour mettre à jour, installez la nouvelle version par-dessus : vos réglages, vos modèles 3D et vos danses restent en place.
 
 ### Ce qu'elle sait faire
 
 - **Trois personnages** : Gabie, la petite vigie du grand mât ; Aurélie, la méduse maître-nageuse ; et Mini Miku.
 - **Vos propres modèles 3D** : ajoutez un fichier `.vrm`. Il change de pose, danse ou chante quand le PC travaille, et suit la souris des yeux.
+- **Vos propres danses** : ajoutez un fichier `.vmd` et sa musique, votre modèle 3D les joue.
 - **Des humeurs** : la sieste quand il ne se passe rien, la panique quand c'est grave.
 - **Les jauges et les courbes** : un clic sur le personnage. Quand la mémoire se remplit, il dit quels programmes la prennent.
 - **Une page pour le téléphone**, sur le wifi de la maison : voir le PC, et lui laisser un message que la vigie dira.
