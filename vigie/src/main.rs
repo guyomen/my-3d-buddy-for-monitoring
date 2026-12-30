@@ -12,6 +12,7 @@ mod danses;
 mod ecran;
 mod etat;
 mod fenetres;
+mod inventaire;
 mod led;
 mod maj;
 mod memoire;
