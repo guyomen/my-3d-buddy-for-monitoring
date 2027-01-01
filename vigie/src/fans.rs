@@ -44,7 +44,7 @@ const NULL_RETRY: f64 = 4.0; // between two "null"
 const STUCK_AFTER: f64 = 12.0; // LHM may refresh only every 10 s: still a number that long after "null" is no delay
 const STOP_AFTER: f64 = 90.0; // cool that long before a fan stops: no stop and go
 const MISSING: f64 = 20.0; // without sensors that long while a fan is still ours: LHM may have crashed
-const RELAUNCH_EVERY: f64 = 60.0;
+const RELAUNCH_EVERY: f64 = 60.0; // then twice and four times that: a slow start must not be killed again and again
 
 const HOT: f64 = 80.0; // from there, the raw temperature counts at once
 const STOP_BELOW: f64 = 48.0;
@@ -154,11 +154,12 @@ impl Fan {
         if level > 0 && (self.level == Some(0) || (self.level.is_none() && config.arret && !spinning)) {
             self.kick_until = now + KICK;
         }
-        self.cool_since = (stops && raw < STOP_BELOW).then(|| self.cool_since.unwrap_or(now));
+        // Held: a short burst of load does not start the count again
+        self.cool_since = (stops && held < STOP_BELOW).then(|| self.cool_since.unwrap_or(now));
         let cooled = self.cool_since.is_some_and(|since| now - since >= STOP_AFTER);
         if now < self.kick_until {
             level = level.max(KICK_PERCENT);
-        } else if cooled && self.level == Some(minimum) && level == minimum {
+        } else if cooled && raw < STOP_BELOW && self.level == Some(minimum) && level == minimum {
             level = 0;
         }
         self.apply(now, config, level, reading, link);
@@ -197,6 +198,7 @@ pub struct Controller {
     told: Vec<String>,
     missing_since: Option<f64>,
     relaunched_at: Option<f64>,
+    relaunches: i32,
     told_blocked: bool,
     /// Seconds after which a reading is worth nothing.
     stale: f64,
@@ -215,6 +217,7 @@ impl Controller {
             told: vec![],
             missing_since: None,
             relaunched_at: None,
+            relaunches: 0,
             told_blocked: false,
             stale: STALE,
         }
@@ -338,7 +341,7 @@ impl Controller {
     }
 
     /// LHM gone while a fan is still ours ("null" did not get through): the fans are frozen, maybe stopped. It is
-    /// restarted, again every minute as long as that lasts.
+    /// restarted, and again after one, two, then every four minutes as long as that lasts.
     fn watch_for_a_crash(&mut self, now: f64, fresh: bool, paused: bool, sensors: bool, link: &mut impl Link) {
         if link.relaunch_failed() && !self.told_blocked {
             self.told_blocked = true;
@@ -349,15 +352,18 @@ impl Controller {
         } else if sensors {
             if fresh {
                 (self.missing_since, self.relaunched_at, self.told_blocked) = (None, None, false);
+                self.relaunches = 0;
             }
         } else {
             let since = *self.missing_since.get_or_insert(now);
-            let due = self.relaunched_at.is_none_or(|at| now - at >= RELAUNCH_EVERY);
+            let wait = RELAUNCH_EVERY * f64::from(1 << (self.relaunches - 1).clamp(0, 2));
+            let due = self.relaunched_at.is_none_or(|at| now - at >= wait);
             if now - since >= MISSING && due && self.fans.iter().any(|f| f.held) {
                 if self.relaunched_at.is_none() {
                     link.say(RELAUNCH);
                 }
                 self.relaunched_at = Some(now);
+                self.relaunches += 1;
                 link.relaunch();
             }
         }

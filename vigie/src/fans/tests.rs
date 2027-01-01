@@ -364,6 +364,18 @@ fn a_case_fan_stops_when_cool_and_restarts_with_a_kick() {
 }
 
 #[test]
+fn two_second_bursts_do_not_keep_a_case_fan_running() {
+    for every in [8, 15, 30, 45] {
+        let mut b = Bench::driving(Mode::Quiet, 35.0);
+        let stops = (1..300).filter(|turn| {
+            b.cpu = Some(if turn % every == 0 { 55.0 } else { 35.0 });
+            of(&b.turns(1), FRONT).contains(&Some(0))
+        });
+        assert_eq!(stops.count(), 1, "a burst every {every} readings"); // once, for good
+    }
+}
+
+#[test]
 fn short_bursts_of_load_do_not_make_a_fan_stop_and_go() {
     let mut b = Bench::driving(Mode::Quiet, 45.0);
     let stops = (0..300).filter(|turn| {
@@ -598,7 +610,7 @@ fn a_command_back_to_bios_is_sent_again_after_null() {
 }
 
 #[test]
-fn lhm_crashing_while_we_drive_is_restarted_every_minute() {
+fn lhm_crashing_while_we_drive_is_restarted_less_and_less_often() {
     let mut b = Bench::driving(Mode::Quiet, 70.0);
     (b.lost, b.pc.down) = (true, true);
     b.turns(10);
@@ -609,8 +621,12 @@ fn lhm_crashing_while_we_drive_is_restarted_every_minute() {
     assert_eq!(b.pc.relaunches, 1);
     b.turns(1);
     assert_eq!(b.pc.relaunches, 2);
-    b.turns(60);
-    assert!(b.pc.relaunches == 4 && b.pc.said.len() == 1 && b.pc.said[0].contains("relance"), "{:?}", b.pc.said);
+    b.turns(59);
+    assert_eq!(b.pc.relaunches, 2); // the second wait is twice as long
+    b.turns(1);
+    assert_eq!(b.pc.relaunches, 3);
+    b.turns(240);
+    assert!(b.pc.relaunches == 5 && b.pc.said.len() == 1 && b.pc.said[0].contains("relance"), "{:?}", b.pc.said);
     // Back, then gone again: a new outage
     (b.lost, b.pc.down) = (false, false);
     b.turns(10);
