@@ -34,12 +34,17 @@ pub enum Mode {
 
 // Seconds
 const HOLD: f64 = 8.0; // a temperature must last that long to speed the fans up
-const STALE: f64 = 15.0; // an older reading is worth nothing
+const STALE: f64 = 15.0; // an older reading is worth nothing, unless the sensors are read less often than that
 const GOOD: f64 = 10.0; // good readings needed before driving again
 const STALL: f64 = 12.0; // a commanded fan at 0 RPM that long is broken
 const KICK: f64 = 4.0;
-const RETRY: f64 = 2.0; // between two "null": time for LHM to show the result
+const RETRY: f64 = 2.0; // before sending again
+const CHECK: f64 = 6.0; // after a send, LHM should show it: else the write was lost, or something else changed it
+const NULL_RETRY: f64 = 4.0; // between two "null"
+const STUCK_AFTER: f64 = 12.0; // LHM may refresh only every 10 s: still a number that long after "null" is no delay
+const STOP_AFTER: f64 = 90.0; // cool that long before a fan stops: no stop and go
 const MISSING: f64 = 20.0; // without sensors that long while a fan is still ours: LHM may have crashed
+const RELAUNCH_EVERY: f64 = 60.0;
 
 const HOT: f64 = 80.0; // from there, the raw temperature counts at once
 const STOP_BELOW: f64 = 48.0;
@@ -52,6 +57,12 @@ const NULL_TRIES: u8 = 3;
 const REBOOT: &str = "Le BIOS ne reprend pas la main sur les ventilateurs : je les règle en mode Normal. Redémarrez le \
                       PC pour la lui rendre.";
 const RELAUNCH: &str = "LibreHardwareMonitor ne répond plus et les ventilateurs sont restés réglés : je le relance.";
+const BLOCKED: &str = "Les ventilateurs sont bloqués et je ne peux pas relancer LibreHardwareMonitor : relancez-le \
+                       vous-même, ou redémarrez le PC.";
+const NO_CPU: &str = "Le processeur ne donne pas sa température : je laisse les ventilateurs au BIOS. \
+                      LibreHardwareMonitor est-il lancé en administrateur ?";
+const NO_GPU: &str = "La carte graphique ne donne pas sa température : je laisse les ventilateurs au BIOS.";
+const CRASHED: &str = "Le réglage des ventilateurs s'est arrêté sur une erreur : je laisse faire le BIOS.";
 const NO_GUARD: &str = "Le gardien des ventilateurs ne démarre pas : je laisse faire le BIOS.";
 
 // ---------------------------------------------------------------- pure logic
@@ -79,8 +90,10 @@ pub trait Link {
     /// "null" no longer gives this fan back.
     fn stuck(&mut self, id: &str, stuck: bool);
     fn say(&mut self, text: &str);
-    /// Starts LHM again.
+    /// Restarts LHM, without waiting for it.
     fn relaunch(&mut self);
+    /// `true`, once, when that could not be done.
+    fn relaunch_failed(&mut self) -> bool;
 }
 
 #[derive(Default)]
@@ -94,7 +107,11 @@ struct Fan {
     held: bool,
     tries: u8,
     tried_at: Option<f64>,
+    first_null_at: Option<f64>,
     stuck: bool,
+    /// Stuck and not turning: flat out until the BIOS has it back.
+    broken: bool,
+    cool_since: Option<f64>,
     kick_until: f64,
     zero_since: Option<f64>,
 }
@@ -137,21 +154,33 @@ impl Fan {
         if level > 0 && (self.level == Some(0) || (self.level.is_none() && config.arret && !spinning)) {
             self.kick_until = now + KICK;
         }
+        self.cool_since = (stops && raw < STOP_BELOW).then(|| self.cool_since.unwrap_or(now));
+        let cooled = self.cool_since.is_some_and(|since| now - since >= STOP_AFTER);
         if now < self.kick_until {
             level = level.max(KICK_PERCENT);
-        } else if stops && raw < STOP_BELOW && self.level == Some(minimum) && level == minimum {
+        } else if cooled && self.level == Some(minimum) && level == minimum {
             level = 0;
         }
-        self.level = Some(level);
+        self.apply(now, config, level, reading, link);
+    }
 
-        let reverted = reading.is_some_and(|r| r.valeur.is_none()) && self.held && now - self.sent_at >= RETRY;
+    /// Sends `level` if it is worth it, or again if LHM does not show what it was sent.
+    fn apply(&mut self, now: f64, config: &Ventilateur, level: u8, reading: Option<&Commande>, link: &mut impl Link) {
+        let minimum = config.minimum.round() as u8;
+        self.level = Some(level);
+        let lost = match (reading.map(|r| r.valeur), self.sent) {
+            (Some(None), _) => self.held && now - self.sent_at >= RETRY,
+            (Some(Some(shown)), Some(sent)) => (shown - f64::from(sent)).abs() >= 2.0 && now - self.sent_at > CHECK,
+            _ => false,
+        };
         let worth = self.sent.is_none_or(|sent| {
             sent.abs_diff(level) >= 2 || (sent != level && (level == minimum || level == 0 || level == 100))
         });
-        if reverted && self.sent.is_some() {
+        // "null" first: the same value twice writes nothing
+        if lost && self.sent.is_some() {
             link.send(&config.commande, None);
         }
-        if reverted || worth {
+        if lost || worth {
             self.write(now, &config.commande, level, link);
         }
     }
@@ -167,7 +196,10 @@ pub struct Controller {
     good_since: Option<f64>,
     told: Vec<String>,
     missing_since: Option<f64>,
-    relaunched: bool,
+    relaunched_at: Option<f64>,
+    told_blocked: bool,
+    /// Seconds after which a reading is worth nothing.
+    stale: f64,
 }
 
 impl Controller {
@@ -182,8 +214,15 @@ impl Controller {
             good_since: None,
             told: vec![],
             missing_since: None,
-            relaunched: false,
+            relaunched_at: None,
+            told_blocked: false,
+            stale: STALE,
         }
+    }
+
+    /// How often the sensors are read, in seconds.
+    pub fn interval(&mut self, seconds: f64) {
+        self.stale = STALE.max(2.5 * seconds);
     }
 
     fn say_once(&mut self, text: String, link: &mut impl Link) {
@@ -194,20 +233,25 @@ impl Controller {
     }
 
     /// (processor, case), or nothing as soon as anything is missing.
-    fn temperatures(&mut self, releve: &Releve, link: &mut impl Link) -> Option<(f64, f64)> {
+    fn temperatures(&mut self, releve: &Releve, mode: Mode, link: &mut impl Link) -> Option<(f64, f64)> {
         let absent = self.configs.iter().find(|c| !releve.commandes.iter().any(|r| r.id == c.commande));
         if let Some(name) = absent.map(|c| c.nom.clone()) {
             let text = format!("Je ne trouve pas le ventilateur « {name} » : je laisse faire le BIOS.");
             self.say_once(text, link);
             return None;
         }
-        let cpu = releve.cpu.as_ref()?.temperature?;
+        let cpu = releve.cpu.as_ref().and_then(|c| c.temperature);
         // A graphics card that says nothing is a doubt; a PC without one is not
-        let case = match &releve.gpu {
-            Some(gpu) => cpu.max(gpu.temperature?),
-            None => cpu,
+        let gpu = releve.gpu.as_ref().map(|g| g.temperature);
+        let silent = match (cpu, gpu) {
+            (None, _) => NO_CPU,
+            (_, Some(None)) => NO_GPU,
+            (Some(cpu), gpu) => return Some((cpu, gpu.flatten().map_or(cpu, |gpu| cpu.max(gpu)))),
         };
-        Some((cpu, case))
+        if mode != Mode::Bios {
+            self.say_once(silent.into(), link);
+        }
+        None
     }
 
     /// (held, raw) for this kind of fan.
@@ -231,13 +275,17 @@ impl Controller {
     ) -> bool {
         let fresh = stamp != self.stamp;
         if fresh {
-            if now - self.stamp_at > STALE {
+            if now - self.stamp_at > self.stale {
                 (self.good_since, self.window) = (None, VecDeque::new());
             }
             (self.stamp, self.stamp_at) = (stamp, now);
         }
-        let releve = releve.filter(|_| !paused && now - self.stamp_at <= STALE);
-        let temperatures = releve.and_then(|r| self.temperatures(r, link));
+        let releve = releve.filter(|_| !paused && now - self.stamp_at <= self.stale);
+        if releve.is_none() {
+            // What LHM holds is unknown from now on
+            self.fans.iter_mut().for_each(|f| (f.sent, f.first_null_at, f.cool_since) = (None, None, None));
+        }
+        let temperatures = releve.and_then(|r| self.temperatures(r, mode, link));
         match temperatures {
             None => (self.good_since, self.window) = (None, VecDeque::new()),
             Some((cpu, case)) if fresh => {
@@ -270,7 +318,7 @@ impl Controller {
             let reading = releve.commandes.iter().find(|r| r.id == config.commande);
             let temperature = self.temperature(&config).expect("ready means there is a temperature");
             let fan = &mut self.fans[i];
-            fan.tries = 0;
+            (fan.tries, fan.first_null_at) = (0, None);
             // A missing speed is treated like 0: we could not tell whether it turns
             let stalled = fan.sent.is_some_and(|sent| f64::from(sent) >= config.minimum.round())
                 && reading.is_some_and(|r| r.vitesse.unwrap_or(0.0) == 0.0);
@@ -289,34 +337,41 @@ impl Controller {
         false
     }
 
-    /// LHM gone while a fan is still ours ("null" did not get through): the fans are frozen, maybe stopped. Started
-    /// again, once per outage.
+    /// LHM gone while a fan is still ours ("null" did not get through): the fans are frozen, maybe stopped. It is
+    /// restarted, again every minute as long as that lasts.
     fn watch_for_a_crash(&mut self, now: f64, fresh: bool, paused: bool, sensors: bool, link: &mut impl Link) {
+        if link.relaunch_failed() && !self.told_blocked {
+            self.told_blocked = true;
+            link.say(BLOCKED);
+        }
         if paused {
             self.missing_since = None;
         } else if sensors {
             if fresh {
-                (self.missing_since, self.relaunched) = (None, false);
+                (self.missing_since, self.relaunched_at, self.told_blocked) = (None, None, false);
             }
         } else {
             let since = *self.missing_since.get_or_insert(now);
-            if now - since >= MISSING && !self.relaunched && self.fans.iter().any(|f| f.held) {
-                self.relaunched = true;
-                link.say(RELAUNCH);
+            let due = self.relaunched_at.is_none_or(|at| now - at >= RELAUNCH_EVERY);
+            if now - since >= MISSING && due && self.fans.iter().any(|f| f.held) {
+                if self.relaunched_at.is_none() {
+                    link.say(RELAUNCH);
+                }
+                self.relaunched_at = Some(now);
                 link.relaunch();
             }
         }
     }
 
     /// Hands every fan back to the BIOS. One that will not go is driven on the Normal curve, or flat out without
-    /// temperatures: never a fixed speed chosen for a cooler PC.
+    /// temperatures or when it does not turn: never a fixed speed chosen for a cooler PC.
     fn release(&mut self, now: f64, fresh: bool, releve: Option<&Releve>, mode: Mode, link: &mut impl Link) {
         for i in 0..self.configs.len() {
             let config = self.configs[i].clone();
             let reading = releve.and_then(|r| r.commandes.iter().find(|r| r.id == config.commande));
             let temperature = self.temperature(&config);
             let fan = &mut self.fans[i];
-            fan.zero_since = None;
+            fan.cool_since = None;
             if fresh && reading.is_some_and(|r| r.valeur.is_none()) {
                 if fan.stuck {
                     link.stuck(&config.commande, false);
@@ -327,23 +382,40 @@ impl Controller {
             if fan.stuck {
                 // It cannot be given back: the guardian must be there to leave it flat out if the vigie dies
                 let _ = link.guard();
+                let stopped =
+                    fan.sent.is_some_and(|sent| sent > 0) && reading.is_some_and(|r| r.vitesse.unwrap_or(0.0) == 0.0);
+                if fresh {
+                    fan.zero_since = stopped.then(|| fan.zero_since.unwrap_or(now));
+                }
+                let stalled = !fan.broken && fan.zero_since.is_some_and(|since| now - since >= STALL);
+                fan.broken |= stalled;
                 match temperature {
-                    Some(temperature) if fresh => {
-                        fan.drive(now, &config, Mode::Normal, temperature, reading, link);
+                    Some(temperature) if !fan.broken => {
+                        if fresh {
+                            fan.drive(now, &config, Mode::Normal, temperature, reading, link);
+                        }
                     }
-                    None if fan.sent != Some(100) && now - fan.sent_at >= RETRY => {
-                        fan.level = Some(100);
-                        fan.write(now, &config.commande, 100, link);
-                    }
+                    _ if now - fan.sent_at >= RETRY => fan.apply(now, &config, 100, reading, link),
                     _ => {}
+                }
+                if stalled {
+                    self.say_once(
+                        format!("Le ventilateur « {} » ne tourne pas : je le mets à fond.", config.nom),
+                        link,
+                    );
+                }
+                if mode == Mode::Bios {
+                    self.say_once(REBOOT.into(), link);
                 }
                 continue;
             }
-            let numeric = reading.is_some_and(|r| r.valeur.is_some());
-            if !(fan.held || numeric) || fan.tried_at.is_some_and(|t| now - t < RETRY) {
+            fan.zero_since = None;
+            let shown = reading.and_then(|r| r.valeur);
+            if !(fan.held || shown.is_some()) || fan.tried_at.is_some_and(|t| now - t < NULL_RETRY) {
                 continue;
             }
-            if numeric && fan.tries >= NULL_TRIES {
+            let long_enough = fan.first_null_at.is_some_and(|t| now - t >= STUCK_AFTER);
+            if shown.is_some() && fan.tries >= NULL_TRIES && long_enough {
                 if fresh {
                     (fan.stuck, fan.sent, fan.level) = (true, None, None);
                     link.stuck(&config.commande, true);
@@ -354,9 +426,15 @@ impl Controller {
                 continue;
             }
             fan.tried_at = Some(now);
+            // A lost "null" leaves LHM believing it is done: only a value, then "null", writes again
+            if let (true, Some(shown)) = (fan.tries > 0, shown) {
+                fan.held = true;
+                link.send(&config.commande, Some(shown.round() as u8));
+            }
             if link.send(&config.commande, None) {
                 (fan.held, fan.sent, fan.level) = (false, None, None);
                 fan.tries = fan.tries.saturating_add(1);
+                fan.first_null_at.get_or_insert(now);
             }
         }
     }
@@ -462,6 +540,8 @@ struct Lhm {
     guardian: Option<Child>,
     /// The session was ending, or the guardian would not start: do not try again right away.
     blocked: Option<Instant>,
+    /// The restart of LHM under way, and whether it worked.
+    relaunching: Option<mpsc::Receiver<bool>>,
 }
 
 impl Lhm {
@@ -549,7 +629,34 @@ impl Link for Lhm {
     }
 
     fn relaunch(&mut self) {
-        capteurs::lancer();
+        // It kills first: a hung LHM ignores "run". In its own thread, as that takes seconds
+        let (done, result) = mpsc::channel();
+        std::thread::spawn(move || done.send(capteurs::relancer()));
+        self.relaunching = Some(result);
+    }
+
+    fn relaunch_failed(&mut self) -> bool {
+        let Some(Ok(worked)) = self.relaunching.as_ref().map(|r| r.try_recv()) else { return false };
+        self.relaunching = None;
+        !worked
+    }
+}
+
+/// When the fans described in config.toml change.
+fn retire(mut lhm: Lhm) {
+    release_held();
+    ouvrir(&STUCK).clear();
+    // While something is still held, its guardian stays: it will act when the vigie dies
+    if ouvrir(&HELD).is_empty() {
+        lhm.dismiss();
+    }
+}
+
+/// A bug must not leave the fans at a fixed speed.
+fn protected(run: impl FnOnce(), say: impl FnOnce(&str)) {
+    if std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)).is_err() {
+        release_held();
+        say(CRASHED);
     }
 }
 
@@ -557,42 +664,44 @@ impl Link for Lhm {
 
 /// In its own thread: a slow LHM never delays the monitoring. It only reads what the monitor already has.
 pub fn start(app: AppHandle, vue: Vue) {
-    std::thread::spawn(move || {
-        let start = Instant::now();
-        let mut current: Option<(Vec<Ventilateur>, Controller, Lhm)> = None;
-        loop {
-            std::thread::sleep(Duration::from_millis(500));
-            let cfg = vue.cfg();
-            let base = local_base(&cfg.capteurs.url).filter(|_| !cfg.ventilateurs.is_empty());
-            let unchanged = current
-                .as_ref()
-                .is_some_and(|(fans, _, lhm)| *fans == cfg.ventilateurs && base.as_ref() == Some(&lhm.base));
-            if !unchanged {
-                if let Some((.., mut lhm)) = current.take() {
-                    release_held();
-                    ouvrir(&STUCK).clear();
-                    lhm.dismiss();
-                }
-                current = base.map(|base| {
-                    let ids = cfg.ventilateurs.iter().map(|f| f.commande.clone()).collect();
-                    let lhm = Lhm { base, url: cfg.capteurs.url.clone(), ids, guardian: None, blocked: None };
-                    (cfg.ventilateurs.clone(), Controller::new(cfg.ventilateurs.clone()), lhm)
-                });
+    std::thread::spawn(move || protected(|| run(&app, &vue), |text| annonces::annoncer(text, Quand::Aussitot)));
+}
+
+fn run(app: &AppHandle, vue: &Vue) {
+    let start = Instant::now();
+    let mut current: Option<(Vec<Ventilateur>, Controller, Lhm)> = None;
+    loop {
+        std::thread::sleep(Duration::from_millis(500));
+        let cfg = vue.cfg();
+        let base = local_base(&cfg.capteurs.url).filter(|_| !cfg.ventilateurs.is_empty());
+        let unchanged = current
+            .as_ref()
+            .is_some_and(|(fans, _, lhm)| *fans == cfg.ventilateurs && base.as_ref() == Some(&lhm.base));
+        if !unchanged {
+            if let Some((.., lhm)) = current.take() {
+                retire(lhm);
             }
-            let Some((_, controller, lhm)) = &mut current else { continue };
-            let bureau = app.state::<Bureau>();
-            let mode = ouvrir(&bureau.choix).ventilation();
-            let reading = vue.instantane();
-            let now = start.elapsed().as_secs_f64();
-            let paused = RESTARTING.load(SeqCst);
-            if controller.tick(now, reading.horodatage(), reading.releve.as_ref(), paused, mode, lhm) {
-                bureau.menu.rendre_les_ventilateurs(&bureau);
-            }
-            if mode == Mode::Bios && controller.idle() {
-                lhm.dismiss();
-            }
+            current = base.map(|base| {
+                let ids = cfg.ventilateurs.iter().map(|f| f.commande.clone()).collect();
+                let url = cfg.capteurs.url.clone();
+                let lhm = Lhm { base, url, ids, guardian: None, blocked: None, relaunching: None };
+                (cfg.ventilateurs.clone(), Controller::new(cfg.ventilateurs.clone()), lhm)
+            });
         }
-    });
+        let Some((_, controller, lhm)) = &mut current else { continue };
+        controller.interval(cfg.capteurs.intervalle);
+        let bureau = app.state::<Bureau>();
+        let mode = ouvrir(&bureau.choix).ventilation();
+        let reading = vue.instantane();
+        let now = start.elapsed().as_secs_f64();
+        let paused = RESTARTING.load(SeqCst);
+        if controller.tick(now, reading.horodatage(), reading.releve.as_ref(), paused, mode, lhm) {
+            bureau.menu.rendre_les_ventilateurs(&bureau);
+        }
+        if mode == Mode::Bios && controller.idle() {
+            lhm.dismiss();
+        }
+    }
 }
 
 // ---------------------------------------------------------------- the guardian process
@@ -604,7 +713,7 @@ mod guardian {
     use super::{READY, SESSION_END, Write, capteurs, local_base, post};
     use std::cell::RefCell;
     use std::ptr::{null, null_mut};
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
     use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WAIT_OBJECT_0, WPARAM};
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::System::Threading::{
@@ -614,6 +723,8 @@ mod guardian {
         CreateWindowExW, DefWindowProcW, DispatchMessageW, MSG, MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW,
         QS_ALLINPUT, RegisterClassW, WM_QUERYENDSESSION, WNDCLASSW,
     };
+
+    const WATCH: Duration = Duration::from_secs(12);
 
     thread_local! {
         /// (base, data.json address, ids)
@@ -634,21 +745,41 @@ mod guardian {
         });
     }
 
-    /// The vigie is gone. "null" may have set an old manual speed again (LHM killed, then restarted): any command still
-    /// there two seconds later is set flat out, rather than left at a fixed low speed.
+    /// The vigie is gone. "null" may have been lost, or may set an old manual speed again (LHM killed, then
+    /// restarted). The sensors are watched for 12 seconds, as LHM may refresh only every 10; what is still commanded
+    /// then is set flat out, rather than left at a fixed low speed.
     fn release_and_check() {
         release();
-        std::thread::sleep(Duration::from_secs(2));
         FANS.with_borrow(|(base, url, ids)| {
-            for _ in 0..5 {
+            let start = Instant::now();
+            let mut retry = Duration::from_secs(4);
+            let mut left: Vec<(&String, u8)> = vec![];
+            while start.elapsed() < WATCH {
+                std::thread::sleep(Duration::from_secs(1));
                 if let Ok(tree) = capteurs::lire(url) {
-                    let commands = capteurs::commandes(&tree);
-                    let left = ids.iter().filter(|id| commands.iter().any(|c| c.id == **id && c.valeur.is_some()));
-                    if left.filter(|id| !post(base, id, Some(100))).count() == 0 {
-                        break;
+                    let shown = capteurs::commandes(&tree);
+                    let of = |id: &String| shown.iter().find(|c| c.id == *id);
+                    if ids.iter().all(|id| of(id).is_some_and(|c| c.valeur.is_none())) {
+                        return;
+                    }
+                    let value = |id| Some((id, of(id)?.valeur?.round() as u8));
+                    left = ids.iter().filter_map(value).collect();
+                }
+                if start.elapsed() >= retry && retry < WATCH {
+                    retry += Duration::from_secs(4);
+                    // A lost "null": a value, then "null", writes again
+                    for (id, value) in &left {
+                        post(base, id, Some(*value));
+                        post(base, id, None);
                     }
                 }
-                std::thread::sleep(Duration::from_secs(1));
+            }
+            for _ in 0..3 {
+                left.retain(|(id, _)| !post(base, id, Some(100)));
+                if left.is_empty() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(200));
             }
         });
     }

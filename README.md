@@ -174,6 +174,9 @@ restent à leur dernière vitesse : quittez la vigie par son menu avant de mettr
 qu'elle les règle, elle le relance. Une fois arrêté de force puis relancé, il ne sait plus rendre la main au BIOS jusqu'au
 redémarrage du PC : la vigie continue alors de les régler, et vous le dit. La quitter à ce moment-là les laisse à fond.
 
+Avant de fermer LibreHardwareMonitor vous-même, choisissez *Laisser faire le BIOS* et attendez quelques secondes : sinon, elle
+prend cette fermeture pour une panne et le relance.
+
 Pour décrire un ventilateur, dans `%APPDATA%\Vigie\config.toml` (un exemple est en commentaire à la fin d'un fichier neuf, et dans
 `vigie/config.toml.example`) :
 
@@ -183,7 +186,7 @@ Pour décrire un ventilateur, dans `%APPDATA%\Vigie\config.toml` (un exemple est
    `/lpc/it8689e/0/control/0`.
 3. Le `minimum` est la plus petite valeur où il tourne et repart à coup sûr après un arrêt, avec un peu de marge.
 4. `genre` : `"processeur"` pour ceux du ventirad, `"boitier"` pour les autres. `arret = true` permet à un ventilateur du boîtier de
-   s'arrêter quand il fait frais.
+   s'arrêter quand il fait frais, après une minute et demie au calme.
 
 Ensuite : clic droit, *Réglages…*, *Enregistrer*.
 

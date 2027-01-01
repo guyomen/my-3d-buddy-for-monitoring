@@ -1,6 +1,5 @@
 use super::*;
 use crate::capteurs::{Cpu, Gpu};
-use std::collections::BTreeMap;
 use std::net::TcpListener;
 use std::sync::Arc;
 
@@ -23,20 +22,79 @@ fn configs() -> Vec<Ventilateur> {
     ]
 }
 
+/// A fan control as LHM 0.9.6 and its IT87 chip do it (Control.cs, IT87XX.cs).
+#[derive(Clone, Copy, Default)]
+struct Chip {
+    /// LHM's mode: none yet, default, or software.
+    software: Option<bool>,
+    value: u8,
+    /// The registers: a manual speed, or `None` when the BIOS commands.
+    register: Option<u8>,
+    /// What the registers held before the first write: "null" puts that back.
+    saved: Option<Option<u8>>,
+    /// Writes silently lost: the bus was busy.
+    lose: u32,
+}
+
+impl Chip {
+    fn write(&mut self, value: Option<u8>) {
+        if self.lose > 0 {
+            self.lose -= 1;
+            return;
+        }
+        match value {
+            Some(_) => {
+                self.saved.get_or_insert(self.register);
+                self.register = value;
+            }
+            None => self.register = self.saved.take().unwrap_or(self.register),
+        }
+    }
+
+    /// Only a change of mode or of value reaches the chip.
+    fn set(&mut self, value: Option<u8>) {
+        let Some(value) = value else {
+            if self.software.replace(false) != Some(false) {
+                self.write(None);
+            }
+            return;
+        };
+        if self.software.replace(true) != Some(true) {
+            self.write(Some(self.value));
+        }
+        if self.value != value {
+            self.value = value;
+            self.write(Some(value));
+        }
+    }
+
+    /// LHM killed and restarted while this manual speed was set: it forgets, the chip does not.
+    fn killed_at(&mut self, speed: u8) {
+        (self.software, self.saved, self.register) = (None, None, Some(speed));
+    }
+}
+
 /// What the fake PC does with what it is sent.
 #[derive(Default)]
 struct Pc {
-    commands: BTreeMap<String, Option<f64>>,
+    chips: [Chip; 3],
     log: Vec<(&'static str, Option<u8>)>,
     said: Vec<String>,
     stuck: Vec<String>,
-    /// LHM killed and restarted: "null" sets this old manual speed again.
-    trap: Option<f64>,
     no_guard: bool,
     /// LHM does not answer.
     down: bool,
     guards: usize,
     relaunches: usize,
+    /// The scheduled task is missing.
+    no_task: bool,
+    failed: bool,
+}
+
+impl Pc {
+    fn chip(&mut self, id: &str) -> &mut Chip {
+        &mut self.chips[[CPU, CASE, FRONT].iter().position(|known| *known == id).unwrap()]
+    }
 }
 
 impl Link for Pc {
@@ -44,7 +102,7 @@ impl Link for Pc {
         let name = [CPU, CASE, FRONT].into_iter().find(|known| *known == id).unwrap();
         self.log.push((name, value));
         if !self.down {
-            self.commands.insert(id.into(), value.map(f64::from).or(self.trap));
+            self.chip(id).set(value);
         }
         !self.down
     }
@@ -67,6 +125,11 @@ impl Link for Pc {
 
     fn relaunch(&mut self) {
         self.relaunches += 1;
+        self.failed = self.no_task;
+    }
+
+    fn relaunch_failed(&mut self) -> bool {
+        std::mem::take(&mut self.failed)
     }
 }
 
@@ -79,6 +142,10 @@ struct Bench {
     cpu: Option<f64>,
     gpu: Option<f64>,
     front_rpm: f64,
+    /// How often LHM refreshes what it shows, and what it shows.
+    refresh: f64,
+    refreshed_at: f64,
+    shown: [Option<f64>; 3],
     lost: bool,
     paused: bool,
     stalled: bool,
@@ -95,6 +162,9 @@ impl Bench {
             cpu: Some(temperature),
             gpu: Some(30.0),
             front_rpm: 1000.0,
+            refresh: 0.0,
+            refreshed_at: 0.0,
+            shown: [None; 3],
             lost: false,
             paused: false,
             stalled: false,
@@ -121,12 +191,9 @@ impl Bench {
             puissance: None,
             ventilateur: None,
         };
-        let command = |id: &str, speed| Commande {
-            id: id.into(),
-            valeur: self.pc.commands.get(id).copied().flatten(),
-            vitesse: Some(speed),
-        };
-        let commandes = vec![command(CPU, 800.0), command(CASE, 600.0), command(FRONT, self.front_rpm)];
+        let command =
+            |i: usize, id: &str, speed| Commande { id: id.into(), valeur: self.shown[i], vitesse: Some(speed) };
+        let commandes = vec![command(0, CPU, 800.0), command(1, CASE, 600.0), command(2, FRONT, self.front_rpm)];
         Releve { cpu: Some(cpu), gpu: Some(gpu), commandes, ..Releve::default() }
     }
 
@@ -134,6 +201,10 @@ impl Bench {
         self.now += seconds;
         if fresh {
             self.stamp += 1.0;
+        }
+        if fresh && self.now - self.refreshed_at >= self.refresh {
+            self.refreshed_at = self.now;
+            self.shown = self.pc.chips.map(|c| c.register.map(f64::from));
         }
         let releve = (!self.lost).then(|| self.releve());
         self.pc.log.clear();
@@ -151,12 +222,13 @@ impl Bench {
         all
     }
 
+    /// What the chip really does.
     fn command(&self, id: &str) -> Option<f64> {
-        self.pc.commands.get(id).copied().flatten()
+        self.commands()[[CPU, CASE, FRONT].iter().position(|known| *known == id).unwrap()]
     }
 
     fn commands(&self) -> [Option<f64>; 3] {
-        [CPU, CASE, FRONT].map(|id| self.command(id))
+        self.pc.chips.map(|c| c.register.map(f64::from))
     }
 }
 
@@ -259,6 +331,9 @@ fn sends_two_points_or_the_arrival_at_a_bound() {
 fn a_case_fan_stops_when_cool_and_restarts_with_a_kick() {
     let mut b = Bench::driving(Mode::Quiet, 40.0);
     assert_eq!(b.command(FRONT), Some(50.0));
+    // 90 seconds cool first
+    b.turns(44);
+    assert_eq!(b.command(FRONT), Some(50.0));
     b.turns(1);
     // Only the one allowed to: the others never stop
     assert_eq!(b.commands(), [Some(20.0), Some(20.0), Some(0.0)]);
@@ -276,6 +351,8 @@ fn a_case_fan_stops_when_cool_and_restarts_with_a_kick() {
     b.turns(10);
     assert_eq!(b.command(FRONT), Some(50.0));
     b.cpu = Some(47.0);
+    b.turns(45);
+    assert_eq!(b.command(FRONT), Some(50.0));
     b.turns(1);
     assert_eq!(b.command(FRONT), Some(0.0));
     // Normal mode never stops it, and starts it again with a kick
@@ -284,6 +361,16 @@ fn a_case_fan_stops_when_cool_and_restarts_with_a_kick() {
     assert_eq!(b.command(FRONT), Some(60.0));
     b.turns(20);
     assert_eq!(b.command(FRONT), Some(50.0));
+}
+
+#[test]
+fn short_bursts_of_load_do_not_make_a_fan_stop_and_go() {
+    let mut b = Bench::driving(Mode::Quiet, 45.0);
+    let stops = (0..300).filter(|turn| {
+        b.cpu = Some(if turn % 10 < 5 { 58.0 } else { 45.0 }); // 10 seconds each, for 10 minutes
+        of(&b.turns(1), FRONT).contains(&Some(0))
+    });
+    assert_eq!(stops.count(), 0);
 }
 
 #[test]
@@ -346,8 +433,8 @@ fn a_fan_that_does_not_turn_gives_everything_back() {
 fn bios_mode_only_sends_null_over_a_number() {
     let mut b = Bench::new(Mode::Bios, 70.0);
     assert!(b.turns(20).is_empty());
-    // Left by a previous run, or by LHM restoring it
-    b.pc.commands.insert(CASE.into(), Some(30.0));
+    // Restored by LHM after a clean restart
+    b.pc.chips[1].set(Some(30));
     assert_eq!(b.turns(1), [(CASE, None)]);
     assert!(b.turns(10).is_empty() && b.controller.idle() && b.pc.said.is_empty());
 }
@@ -355,15 +442,16 @@ fn bios_mode_only_sends_null_over_a_number() {
 #[test]
 fn a_command_that_survives_null_is_driven_on_the_normal_curve() {
     let mut b = Bench::driving(Mode::Quiet, 70.0);
-    (b.mode, b.pc.trap) = (Mode::Bios, Some(25.0));
+    b.pc.chips.iter_mut().for_each(|c| c.killed_at(25));
+    b.mode = Mode::Bios;
     b.tick(0.5, false);
     assert_eq!(b.pc.log, NULLS);
-    assert_eq!(b.commands(), [Some(25.0); 3]); // "null" set the old speed again
+    assert_eq!(b.commands(), [Some(25.0); 3]); // "null" does not give them back
     assert!(!b.controller.idle());
-    assert_eq!(b.turns(2), [NULLS, NULLS].concat());
-    assert!(b.pc.said.is_empty());
+    b.turns(5);
+    assert!(b.pc.said.is_empty() && b.pc.stuck.is_empty()); // not before 12 seconds
     let guards = b.pc.guards;
-    b.turns(2);
+    b.turns(3);
     assert_eq!(b.commands(), [Some(79.0), Some(72.0), Some(72.0)]);
     assert!(b.pc.guards > guards); // watched, even in BIOS mode
     assert!(!b.controller.idle() && b.pc.stuck.len() == 3);
@@ -378,51 +466,172 @@ fn a_command_that_survives_null_is_driven_on_the_normal_curve() {
     b.turns(2);
     assert_eq!(b.commands(), [Some(100.0); 3]);
     // The PC restarted: the BIOS commands again
-    (b.pc.commands, b.pc.trap, b.cpu) = (BTreeMap::new(), None, Some(50.0));
+    (b.pc.chips, b.cpu) = (Default::default(), Some(50.0));
     assert!(b.turns(10).is_empty() && b.controller.idle() && b.pc.stuck.is_empty());
+}
+
+#[test]
+fn a_write_lost_or_changed_elsewhere_is_sent_again() {
+    // The bus was busy: LHM answered "ok" and wrote nothing
+    let mut b = Bench::driving(Mode::Quiet, 50.0);
+    b.pc.chips.iter_mut().for_each(|c| c.lose = 1);
+    b.cpu = Some(90.0);
+    b.turns(1);
+    assert_eq!(b.command(CPU), Some(25.0));
+    b.turns(3);
+    assert_eq!(b.command(CPU), Some(25.0)); // 6 seconds to show it
+    assert_eq!(of(&b.turns(1), CPU), [None, Some(100)]);
+    assert_eq!(b.commands(), [Some(100.0); 3]);
+    // A slider moved in LHM
+    b.pc.chips[0].set(Some(50));
+    b.turns(5);
+    assert_eq!(b.command(CPU), Some(100.0));
+    // LHM restarted with an old value while the sensors were gone
+    (b.lost, b.pc.down) = (true, true);
+    b.turns(5);
+    b.pc.chips[0].killed_at(30);
+    (b.lost, b.pc.down) = (false, false);
+    b.turns(12);
+    assert_eq!(b.command(CPU), Some(100.0));
+}
+
+#[test]
+fn a_stuck_fan_is_checked_too() {
+    let mut b = Bench::new(Mode::Bios, 90.0);
+    b.pc.chips.iter_mut().for_each(|c| c.killed_at(30));
+    b.turns(12);
+    assert_eq!(b.commands(), [Some(100.0); 3]);
+    (b.lost, b.pc.down) = (true, true);
+    b.turns(15);
+    // LHM back with its saved 30
+    b.pc.chips.iter_mut().for_each(|c| {
+        c.killed_at(30);
+        c.set(Some(30));
+    });
+    (b.lost, b.pc.down) = (false, false);
+    b.turns(12);
+    assert_eq!(b.commands(), [Some(100.0); 3]);
+}
+
+#[test]
+fn choosing_the_bios_with_a_stuck_fan_says_to_reboot() {
+    let mut b = Bench::driving(Mode::Quiet, 70.0);
+    b.pc.chips.iter_mut().for_each(|c| c.killed_at(25));
+    // Found stuck while the temperatures were missing
+    b.cpu = None;
+    b.turns(12);
+    assert!(b.pc.stuck.len() == 3 && !b.pc.said.iter().any(|s| s.contains("Redémarrez")), "{:?}", b.pc.said);
+    b.mode = Mode::Bios;
+    b.turns(3);
+    assert_eq!(b.pc.said.iter().filter(|s| s.contains("Redémarrez")).count(), 1);
+}
+
+#[test]
+fn one_lost_null_is_not_a_stuck_fan() {
+    let mut b = Bench::driving(Mode::Quiet, 50.0);
+    b.pc.chips[0].lose = 1;
+    b.mode = Mode::Bios;
+    b.turns(30);
+    assert_eq!(b.commands(), [None; 3]);
+    assert!(b.pc.stuck.is_empty() && b.pc.said.is_empty() && b.controller.idle());
+}
+
+#[test]
+fn a_slow_lhm_is_not_a_stuck_one() {
+    let mut b = Bench::new(Mode::Quiet, 60.0);
+    b.refresh = 10.0;
+    b.turns(40);
+    b.mode = Mode::Bios;
+    b.turns(40);
+    assert_eq!(b.commands(), [None; 3]);
+    assert!(b.pc.stuck.is_empty() && b.pc.said.is_empty() && b.controller.idle(), "{:?}", b.pc.said);
+}
+
+#[test]
+fn a_stuck_fan_that_does_not_turn_is_set_flat_out() {
+    let mut b = Bench::new(Mode::Bios, 70.0);
+    b.pc.chips[2].killed_at(30);
+    b.turns(12);
+    assert_eq!(b.command(FRONT), Some(72.0));
+    b.front_rpm = 0.0;
+    b.turns(6);
+    assert_eq!(b.command(FRONT), Some(72.0));
+    b.turns(2);
+    assert_eq!(b.command(FRONT), Some(100.0));
+    b.front_rpm = 900.0;
+    b.turns(20);
+    assert_eq!(b.command(FRONT), Some(100.0));
+    assert_eq!(b.pc.said.iter().filter(|s| s.contains("façade")).count(), 1, "{:?}", b.pc.said);
+}
+
+#[test]
+fn a_mode_that_can_do_nothing_says_why_once() {
+    for (doubt, word) in [((|b| b.cpu = None) as fn(&mut Bench), "processeur"), (|b| b.gpu = None, "carte graphique")] {
+        let mut b = Bench::new(Mode::Quiet, 70.0);
+        doubt(&mut b);
+        b.turns(20);
+        assert!(b.pc.said.len() == 1 && b.pc.said[0].contains(word), "{:?}", b.pc.said);
+        let mut b = Bench::new(Mode::Bios, 70.0);
+        doubt(&mut b);
+        b.turns(20);
+        assert!(b.pc.said.is_empty());
+    }
+    // Sensors read every 20 seconds are not stale in between
+    let mut b = Bench::new(Mode::Quiet, 70.0);
+    b.controller.interval(20.0);
+    for _ in 0..3 {
+        b.tick(20.0, true);
+        b.tick(19.0, false);
+        b.now -= 19.0;
+    }
+    assert_eq!(b.command(CPU), Some(55.0));
 }
 
 #[test]
 fn a_command_back_to_bios_is_sent_again_after_null() {
     let mut b = Bench::driving(Mode::Quiet, 70.0);
     b.turns(2);
-    b.pc.commands.clear(); // waking up from sleep, or another program
+    b.pc.chips.iter_mut().for_each(|c| c.register = None); // waking up from sleep, or another program
     let sent = b.turns(1);
     assert_eq!(of(&sent, CPU), [None, Some(55)]);
     assert_eq!(b.command(CPU), Some(55.0));
 }
 
 #[test]
-fn lhm_crashing_while_we_drive_is_started_again_once() {
+fn lhm_crashing_while_we_drive_is_restarted_every_minute() {
     let mut b = Bench::driving(Mode::Quiet, 70.0);
     (b.lost, b.pc.down) = (true, true);
     b.turns(10);
     assert_eq!(b.pc.relaunches, 0); // 18 seconds
     b.turns(1);
     assert_eq!(b.pc.relaunches, 1);
+    b.turns(29);
+    assert_eq!(b.pc.relaunches, 1);
+    b.turns(1);
+    assert_eq!(b.pc.relaunches, 2);
     b.turns(60);
-    assert!(b.pc.relaunches == 1 && b.pc.said.len() == 1 && b.pc.said[0].contains("relance"), "{:?}", b.pc.said);
+    assert!(b.pc.relaunches == 4 && b.pc.said.len() == 1 && b.pc.said[0].contains("relance"), "{:?}", b.pc.said);
     // Back, then gone again: a new outage
     (b.lost, b.pc.down) = (false, false);
     b.turns(10);
-    (b.lost, b.pc.down) = (true, true);
-    b.turns(11);
-    assert_eq!(b.pc.relaunches, 2);
+    (b.lost, b.pc.down, b.pc.no_task) = (true, true, true);
+    b.turns(100);
+    assert!(b.pc.said.len() == 3 && b.pc.said[2].contains("redémarrez le PC"), "{:?}", b.pc.said);
 
-    // Sensors lost but LHM answers: "null" gets through, nothing to start
+    // Sensors lost but LHM answers: "null" gets through, nothing to restart
     let mut b = Bench::driving(Mode::Quiet, 70.0);
     b.lost = true;
-    b.turns(30);
+    b.turns(60);
     assert!(b.pc.relaunches == 0 && b.controller.fans.iter().all(|f| !f.held));
 
-    // Nothing of ours, or a restart under way: nothing to start either
+    // Nothing of ours, or a restart under way: nothing to restart either
     let mut b = Bench::new(Mode::Bios, 70.0);
     (b.lost, b.pc.down) = (true, true);
-    b.turns(30);
+    b.turns(60);
     assert_eq!(b.pc.relaunches, 0);
     let mut b = Bench::driving(Mode::Quiet, 70.0);
     (b.lost, b.paused, b.pc.down) = (true, true, true);
-    b.turns(30);
+    b.turns(60);
     assert_eq!(b.pc.relaunches, 0);
 }
 
@@ -479,18 +688,18 @@ struct Fake {
     requests: Vec<String>,
     refuses: bool,
     mute: bool,
-    /// The commands data.json shows, by control number.
-    commands: BTreeMap<String, String>,
-    /// LHM killed and restarted: "null" sets this old manual speed again.
-    trap: Option<&'static str>,
+    chips: [Chip; 3],
+    /// What data.json still shows until then: LHM refreshes slowly.
+    stale: Option<(Instant, [Chip; 3])>,
 }
 
 impl Fake {
     fn data(&self) -> String {
         let sensors: Vec<_> = [0, 2, 3]
             .iter()
-            .map(|n| {
-                let value = self.commands.get(&n.to_string()).map_or("-".into(), |v| format!("{v},0 %"));
+            .zip(self.stale.as_ref().filter(|s| Instant::now() < s.0).map_or(&self.chips, |s| &s.1))
+            .map(|(n, chip)| {
+                let value = chip.register.map_or("-".into(), |v| format!("{v},0 %"));
                 serde_json::json!({"SensorId": format!("/lpc/x/0/control/{n}"), "Type": "Control", "Value": value})
             })
             .collect();
@@ -498,13 +707,12 @@ impl Fake {
     }
 
     fn set(&mut self, request: &str) {
-        let Some((id, value)) = request.split_once("control%2F").and_then(|(_, end)| end.split_once("&value=")) else {
+        let Some((n, value)) = request.split_once("control%2F").and_then(|(_, end)| end.split_once("&value=")) else {
             return;
         };
-        match Some(value).filter(|v| *v != "null").or(self.trap) {
-            Some(value) => self.commands.insert(id.into(), value.into()),
-            None => self.commands.remove(id),
-        };
+        if let Some(i) = ["0", "2", "3"].iter().position(|known| *known == n) {
+            self.chips[i].set(value.parse().ok());
+        }
     }
 }
 
@@ -555,12 +763,44 @@ fn request(id: u8, value: &str) -> String {
 #[test]
 fn sends_restart_and_quit() {
     let (base, fake) = fake_lhm();
-    let mut lhm = Lhm { base: base.clone(), url: base.clone(), ids: vec![], guardian: None, blocked: None };
+    let lhm =
+        || Lhm { base: base.clone(), url: base.clone(), ids: vec![], guardian: None, blocked: None, relaunching: None };
+    let new = lhm;
+    let mut lhm = new();
     assert!(lhm.send(CPU, Some(40)) && lhm.send(CPU, None));
     assert_eq!(requests(&fake), [request(0, "40"), request(0, "null")]);
     ouvrir(&fake).refuses = true;
     assert!(!lhm.send(CPU, Some(40)));
     ouvrir(&fake).refuses = false;
+    // The tables of config.toml change: the guardian stays while something is held
+    let guardian = || {
+        let mut command = Command::new("ping.exe");
+        command.args(["-n", "60", "127.0.0.1"]).stdout(Stdio::null()).creation_flags(0x0800_0000);
+        command.spawn().unwrap()
+    };
+    for (refuses, kept) in [(true, true), (false, false)] {
+        ouvrir(&fake).refuses = false;
+        assert!(lhm.send(CPU, Some(40)));
+        let child = guardian();
+        let pid = child.id();
+        let mut old = new();
+        old.guardian = Some(child);
+        ouvrir(&fake).refuses = refuses;
+        retire(old);
+        let list = Command::new("tasklist.exe").args(["/FI", &format!("PID eq {pid}"), "/NH"]).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&list.stdout).contains("PING"), kept);
+        if kept {
+            let _ = Command::new("taskkill.exe").args(["/PID", &pid.to_string(), "/F"]).output();
+        }
+    }
+    ouvrir(&fake).refuses = false;
+    // A bug in the thread: everything back to the BIOS, and it says so
+    assert!(lhm.send(CPU, Some(40)));
+    requests(&fake);
+    let mut said = String::new();
+    protected(|| panic!("essai"), |text| said = text.into());
+    assert_eq!(requests(&fake), [request(0, "null")]);
+    assert!(said.contains("erreur"));
     // Before restarting LHM: null first, and no value during the restart
     assert!(lhm.send(CPU, Some(40)));
     requests(&fake);
@@ -611,16 +851,46 @@ fn the_guardian_releases_when_the_vigie_dies_or_windows_closes() {
     let read = "GET /data.json".to_owned();
     assert_eq!(requests(&fake), [nulls[0].clone(), nulls[1].clone(), read.clone()]);
 
-    // LHM killed and restarted: "null" sets the old speed again, so flat out once the vigie is gone
-    ouvrir(&fake).trap = Some("25");
-    let mut vigie = dummy();
-    let guardian = watch(vigie.id());
-    vigie.kill().unwrap();
-    vigie.wait().unwrap();
-    assert_eq!(guardian.join().unwrap(), 0);
+    // LHM killed and restarted: "null" gives nothing back, so flat out once the vigie is gone
+    let run = || {
+        let mut vigie = dummy();
+        let guardian = watch(vigie.id());
+        vigie.kill().unwrap();
+        vigie.wait().unwrap();
+        assert_eq!(guardian.join().unwrap(), 0);
+        requests(&fake)
+    };
     let full = [request(0, "100"), request(2, "100")];
-    assert_eq!(requests(&fake), [&nulls[..], std::slice::from_ref(&read), &full[..]].concat());
-    assert!(ouvrir(&fake).commands.values().all(|v| v == "100"));
+    let trap = |fake: &mut Fake| {
+        fake.chips.iter_mut().for_each(|c| {
+            c.killed_at(25);
+            c.set(Some(40));
+        })
+    };
+    trap(&mut ouvrir(&fake));
+    let before = Instant::now();
+    let sent = run();
+    assert!(before.elapsed() >= Duration::from_secs(12), "{:?}", before.elapsed());
+    assert_eq!(&sent[sent.len() - 2..], &full);
+    assert!(ouvrir(&fake).chips[..2].iter().all(|c| c.register == Some(100)));
+
+    // LHM that refreshes only 8 seconds later: "null" worked, no 100
+    ouvrir(&fake).chips = Default::default();
+    ouvrir(&fake).chips.iter_mut().for_each(|c| c.set(Some(40)));
+    let shown = ouvrir(&fake).chips;
+    ouvrir(&fake).stale = Some((Instant::now() + Duration::from_secs(8), shown));
+    let sent = run();
+    assert!(!sent.contains(&request(0, "100")), "{sent:?}");
+    assert!(ouvrir(&fake).chips.iter().take(2).all(|c| c.register.is_none()));
+    ouvrir(&fake).stale = None;
+
+    // A lost "null": a value then "null" again, and no need for 100
+    ouvrir(&fake).chips = Default::default();
+    ouvrir(&fake).chips.iter_mut().for_each(|c| c.set(Some(40)));
+    ouvrir(&fake).chips.iter_mut().for_each(|c| c.lose = 1);
+    let sent = run();
+    assert!(sent.contains(&request(0, "40")) && !sent.contains(&request(0, "100")), "{sent:?}");
+    assert!(ouvrir(&fake).chips.iter().take(2).all(|c| c.register.is_none()));
 
     let mut vigie = dummy();
     let guardian = watch(vigie.id());
@@ -638,8 +908,8 @@ fn the_guardian_releases_when_the_vigie_dies_or_windows_closes() {
     vigie.wait().unwrap();
 
     // Three tries, then it gives up
-    (ouvrir(&fake).refuses, ouvrir(&fake).trap) = (true, None);
-    ouvrir(&fake).commands.clear();
+    ouvrir(&fake).refuses = true;
+    ouvrir(&fake).chips = Default::default();
     let mut vigie = dummy();
     let guardian = watch(vigie.id());
     vigie.kill().unwrap();
