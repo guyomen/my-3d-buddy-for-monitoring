@@ -5,15 +5,22 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Vigie</title>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="fan_case.css">
 </head>
 <body>
 <main>
+  <div class="side" id="side">
   <section class="scene" aria-label="Le personnage">
     <div class="bulle"><p id="phrase">J'allume les capteurs…</p><p id="gourmands" hidden></p></div>
     <canvas id="personnage" role="img" aria-label="Vigie"></canvas>
     <h1 class="etat" id="etat" aria-live="polite"><span class="pastille" aria-hidden="true"></span><span class="nom"></span></h1>
     <ul class="alertes" id="alertes"></ul>
   </section>
+  <section class="carte fans-card" id="fans" hidden>
+    <h2>Mes ventilateurs <button type="button" id="open-fans">Ouvrir</button></h2>
+    <div class="case" id="fan-case"></div>
+  </section>
+  </div>
   <div class="mesures">
     <div class="cartes" id="cartes"></div>
     <section class="carte" id="programmes" hidden>

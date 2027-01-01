@@ -170,7 +170,8 @@ choix restent gris tant qu'elle n'a aucun ventilateur à régler, et ne marchent
 ### Mes ventilateurs
 
 Clic droit, *Ventilateurs*, *Mes ventilateurs…* : un schéma de votre boîtier, vu de côté (l'avant à droite), avec vos ventilateurs qui
-tournent, leur vitesse, le sens de l'air et les températures. Les mêmes trois choix sont en haut.
+tournent, leur vitesse, le sens de l'air et les températures. Les mêmes trois choix sont en haut. Une fois rempli, le schéma
+s'affiche aussi sous le personnage dans *Voir les mesures*.
 
 *Configurer*, puis cliquez sur un emplacement (haut, bas, arrière, avant, processeur, carte graphique) : combien de ventilateurs, dans
 quel sens ils soufflent, et quelle commande les fait tourner. Plusieurs emplacements peuvent partager la même. Puis, pour chaque

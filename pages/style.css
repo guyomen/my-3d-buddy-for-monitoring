@@ -47,7 +47,9 @@
 body { margin: 0; background: var(--fond); color: var(--encre); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
 main { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 16px; max-width: 1180px; margin: 0 auto; padding: 16px; align-items: start; }
 
-.scene { position: sticky; top: 16px; display: flex; flex-direction: column; align-items: center; padding: 16px; border-radius: 16px;
+/* The character, then the fans. Taller than the window, they scroll to their end, then stay */
+.side { position: sticky; top: min(16px, calc(100vh - var(--side-height, 0px) - 16px)); display: grid; gap: 16px; }
+.scene { display: flex; flex-direction: column; align-items: center; padding: 16px; border-radius: 16px;
   background: linear-gradient(var(--scene) 0 74%, var(--scene-sol) 74%); }
 .bulle { position: relative; display: grid; place-items: center; width: 100%; min-height: 78px; margin: 0 0 14px; padding: 12px 16px;
   border-radius: 14px; background: var(--surface); text-align: center; text-wrap: balance; }
@@ -72,6 +74,11 @@ canvas.modele { width: 100%; height: calc(256px * 1.2); margin-top: calc(256px *
 .carte, .courbe, .tableau { margin: 0; padding: 16px; border: 1px solid var(--bord); border-radius: 12px; background: var(--surface); }
 .carte h2 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 15px; font-weight: 600; }
 .carte .modele { margin: 0 0 10px; color: var(--encre-2); font-size: 13px; }
+.fans-card { padding: 12px 6px; }
+.fans-card[hidden] { display: none; }
+.fans-card h2 { justify-content: space-between; padding: 0 10px; }
+#open-fans { padding: 3px 10px; border: 1px solid var(--axe); border-radius: 8px; background: none; color: inherit; font: inherit; font-size: 13px; cursor: pointer; }
+#open-fans:focus-visible { outline: 2px solid var(--cpu); outline-offset: 2px; }
 .cle { width: 14px; height: 3px; border-radius: 2px; background: var(--serie); }
 .jauge { margin-top: 10px; }
 .jauge .ligne { display: flex; align-items: center; gap: 6px; }
@@ -115,7 +122,7 @@ th small { display: block; color: var(--encre-2); font-size: 12px; }
 
 @media (max-width: 760px) {
   main { grid-template-columns: minmax(0, 1fr); padding: 10px; }
-  .scene { position: static; }
+  .side { position: static; }
   .cartes { grid-template-columns: minmax(0, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) { .jauge .rempli { transition: none; } }

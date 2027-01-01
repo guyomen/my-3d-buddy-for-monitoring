@@ -1,11 +1,13 @@
 // La page des mesures : interroge l'application à chaque relevé, puis met à jour le personnage, les jauges et les courbes.
+import { byKey } from "./airflow.js";
 import { creerCartes } from "./cartes.js";
 import { creerCourbe } from "./courbes.js";
 import { el } from "./dom.js";
+import { createCase } from "./fan_case.js";
 import { degres, go, insecable, pourcent, tours } from "./format.js";
 import { ETATS, NOMS, humeurDe, valeurDe } from "./humeurs.js";
 import { creerPersonnage } from "./personnage.js";
-import { lireEtat, lireHistorique } from "./source.js";
+import { lireEtat, lireHistorique, readFans, openFans } from "./source.js";
 
 const $ = (id) => document.getElementById(id);
 const demo = new URLSearchParams(location.search).get("humeur");    // ?humeur=alerte : voir une humeur sans chauffer le PC, dans un navigateur
@@ -21,7 +23,11 @@ const courbes = [
   creerCourbe($("courbe-memoire"), { nom: "Mémoire occupée des dernières minutes", format: pourcent, min: 0, max: 100, pas: 25, series: [
     { cle: "ram", nom: "RAM", couleur: "ram" }, { cle: "gpu_memoire", nom: "Carte graphique (VRAM)", couleur: "gpu" }] }),
 ];
+const showCase = createCase($("fan-case"));
 let histoire = null;
+
+$("open-fans").addEventListener("click", () => openFans().catch(() => {}));
+new ResizeObserver(([{ target }]) => target.style.setProperty("--side-height", `${target.offsetHeight}px`)).observe($("side"));
 
 function afficherScene(etat, mesures) {
   const [nom, signe, niveau] = ETATS[etat.etat];
@@ -62,7 +68,15 @@ function simuler(etat) {
   return { ...etat, etat: humeur, phrase: `(Démonstration de l'humeur « ${ETATS[humeur][0]} ».)`, problemes: niveau ? [{ mesure, niveau }] : [] };
 }
 
+// Only once fans have been placed in "Mes ventilateurs"
+async function refreshFans() {
+  const live = await readFans().catch(() => null);
+  $("fans").hidden = !live?.places.length;
+  if (live?.places.length) showCase(byKey(live.places), live);
+}
+
 async function rafraichir() {
+  refreshFans();
   let etat;
   try {
     etat = await lireEtat();

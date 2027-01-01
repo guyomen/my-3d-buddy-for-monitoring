@@ -1,4 +1,4 @@
-/* The fans window: reglages.css, then the diagram. Its units are those of the drawing's viewBox, 380 wide, from y = -8 to 468. */
+/* The fans window: on top of reglages.css and fan_case.css. */
 [hidden] { display: none !important; }
 main { max-width: 600px; padding: 10px; }
 .carte { margin-bottom: 12px; }
@@ -22,47 +22,6 @@ form .carte { margin: 0; }
 
 .diagram-card { padding: 12px 6px; }
 .invitation { margin: 0 6px 10px; text-align: center; text-wrap: balance; }
-.case { position: relative; width: 100%; max-width: 480px; margin: 0 auto; aspect-ratio: 380 / 476; }
-.case svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-
-.shell { fill: var(--fond); stroke: var(--axe); stroke-width: 3; }
-.part { fill: none; stroke: var(--axe); stroke-width: 1.5; }
-.seat { fill: none; stroke: var(--axe); stroke-width: 1.5; stroke-dasharray: 5 4; }
-.fan { --air: var(--jauge); }
-.in { --air: var(--cpu); }
-.out { --air: var(--gpu); }
-.ring { fill: var(--surface); stroke: var(--air); stroke-width: 2; }
-.blades { fill: var(--air); }
-.fan.still .blades { opacity: .4; }
-.hub { fill: var(--surface); stroke: var(--air); }
-.arrow { fill: var(--air); stroke: var(--air); stroke-width: 3; stroke-linejoin: round; }
-.zone { fill: transparent; }
-.configuring .zone { cursor: pointer; }
-
-/* Each label over its place, in percent of the drawing */
-.place {
-  position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0;
-  padding: 2px; border: 1px solid transparent; border-radius: 8px; background: none; font-size: 12px; line-height: 1.25;
-  text-align: center; font-variant-numeric: tabular-nums; transform: translate(-50%, -50%);
-}
-button.place:disabled { opacity: 1; cursor: default; }
-.place strong { font-size: 13px; }
-.place .note { color: var(--encre-2); font-size: 11px; }
-.place .mark { color: var(--ram); }
-.configuring button.place { border-color: var(--axe); background: var(--surface); cursor: pointer; }
-.configuring button.place[aria-pressed="true"] { border: 2px solid var(--encre); padding: 1px; }
-/* These two hang from the tip of their arrows, whatever their number of lines */
-.place-haut { left: 50%; top: 12.2%; width: 66%; transform: translate(-50%, -100%); }
-.place-bas { left: 50%; top: 87.8%; width: 66%; transform: translate(-50%, 0); }
-.place-arriere { left: 9%; top: 50%; width: 18%; }
-.place-avant { left: 91%; top: 50%; width: 18%; }
-.place-processeur { left: 50%; top: 45.5%; width: 30%; }
-.place-gpu { left: 50%; top: 69%; width: 30%; }
-
-.air-key { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 16px; margin: 8px 0 0; color: var(--encre-2); font-size: 12px; }
-.air-key .in::before, .air-key .out::before {
-  content: ""; display: inline-block; width: 12px; height: 3px; margin-right: 6px; vertical-align: middle; background: var(--air);
-}
 .summary { margin: 10px 6px 0; text-align: center; font-weight: 600; text-wrap: balance; }
 
 #panel .champ { justify-content: flex-start; }

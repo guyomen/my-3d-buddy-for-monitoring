@@ -59,10 +59,13 @@ export function summary(places) {
   return `L'air : ${first}, ${second}.`;
 }
 
+// config.toml's list of places, by key
+export const byKey = (places) => Object.fromEntries(places.map((p) =>
+  [p.place, { nombre: p.nombre, sens: p.sens ?? null, commande: p.commande ?? null }]));
+
 // What the setup starts from: config.toml's places and driven fans
 export function draftOf(setup) {
-  const places = Object.fromEntries(setup.places.map((p) =>
-    [p.place, { nombre: p.nombre, sens: p.sens ?? null, commande: p.commande ?? null }]));
+  const places = byKey(setup.places);
   const driven = Object.fromEntries(setup.driven.map((f) =>
     [f.commande, { on: true, fresh: false, minimum: String(f.minimum), arret: f.arret }]));
   return { places, driven };

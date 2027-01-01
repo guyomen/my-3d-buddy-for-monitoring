@@ -8,3 +8,6 @@ export const lireModele = (nom) => demander("modele", { nom });
 /** Une danse ajoutée par le menu, et sa musique : aucun octet si elle n'en a pas. */
 export const lireDanse = (nom) => demander("danse", { nom });
 export const lireMusique = (nom) => demander("musique", { nom });
+/** The fans, where they sit and how they turn; then the window that sets them up. */
+export const readFans = () => demander("fan_state");
+export const openFans = () => demander("open_fans");

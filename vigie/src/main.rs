@@ -84,6 +84,7 @@ fn main() {
             reglages::ouvrir_config,
             reglages::tester_led,
             reglages::modeles_ia,
+            fan_window::open_fans,
             fan_window::read_fans,
             fan_window::fan_state,
             fan_window::choose_fan_mode,

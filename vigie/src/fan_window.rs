@@ -45,6 +45,8 @@ pub struct Live {
     gpu: Option<f64>,
     gpu_rpm: Option<f64>,
     commands: Vec<Command>,
+    /// For the page of readings, which only shows them.
+    places: Vec<Place>,
 }
 
 #[derive(Serialize)]
@@ -84,6 +86,11 @@ fn show(app: &AppHandle) -> tauri::Result<()> {
 }
 
 #[tauri::command]
+pub fn open_fans(app: AppHandle) {
+    open(&app);
+}
+
+#[tauri::command]
 pub fn read_fans(vue: State<'_, Vue>, bureau: State<'_, Bureau>) -> Setup {
     let (cfg, error) = match texte_actuel(&bureau.dossier).and_then(|text| config::lire(&text)) {
         Ok(cfg) => (cfg, None),
@@ -110,6 +117,7 @@ pub fn fan_state(vue: State<'_, Vue>, bureau: State<'_, Bureau>) -> Live {
         gpu: gpu.and_then(|g| g.temperature),
         gpu_rpm: gpu.and_then(|g| g.ventilateur),
         commands: reading.as_ref().map_or_else(Vec::new, |r| commands(&r.commandes)),
+        places: cfg.emplacements,
     }
 }
 
