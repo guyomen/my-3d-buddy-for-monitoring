@@ -44,6 +44,7 @@ const NULL_RETRY: f64 = 4.0; // between two "null"
 const STUCK_AFTER: f64 = 12.0; // LHM may refresh only every 10 s: still a number that long after "null" is no delay
 const STOP_AFTER: f64 = 90.0; // cool that long before a fan stops: no stop and go
 const MISSING: f64 = 20.0; // without sensors that long while a fan is still ours: LHM may have crashed
+const HANDOVER: f64 = 60.0; // after a change of config.toml, longest wait for the BIOS to be seen back in charge
 const RELAUNCH_EVERY: f64 = 60.0; // then twice and four times that: a slow start must not be killed again and again
 
 const HOT: f64 = 80.0; // from there, the raw temperature counts at once
@@ -449,6 +450,18 @@ impl Controller {
     pub fn idle(&self) -> bool {
         self.fans.iter().all(|f| !f.held && !f.stuck && f.tries == 0)
     }
+
+    /// May these fans be replaced by `next`? Each was seen back with the BIOS, or that took too long. One that is stuck
+    /// must stay described, or it would be left at a fixed speed with nobody to drive it.
+    fn replaceable(&self, next: &[Ventilateur], waited: f64) -> bool {
+        self.fans.iter().zip(&self.configs).all(|(fan, config)| {
+            if fan.stuck {
+                next.iter().any(|v| v.commande == config.commande)
+            } else {
+                waited >= HANDOVER || (!fan.held && fan.tries == 0)
+            }
+        })
+    }
 }
 
 // ---------------------------------------------------------------- sending
@@ -676,6 +689,7 @@ pub fn start(app: AppHandle, vue: Vue) {
 fn run(app: &AppHandle, vue: &Vue) {
     let start = Instant::now();
     let mut current: Option<(Vec<Ventilateur>, Controller, Lhm)> = None;
+    let mut leaving_since: Option<f64> = None;
     loop {
         std::thread::sleep(Duration::from_millis(500));
         let cfg = vue.cfg();
@@ -683,7 +697,18 @@ fn run(app: &AppHandle, vue: &Vue) {
         let unchanged = current
             .as_ref()
             .is_some_and(|(fans, _, lhm)| *fans == cfg.ventilateurs && base.as_ref() == Some(&lhm.base));
-        if !unchanged {
+        let now = start.elapsed().as_secs_f64();
+        // Same LHM, other fans: these are first given back, and seen to be, before they are forgotten
+        let leaving = !unchanged
+            && current.as_ref().is_some_and(|(_, controller, lhm)| {
+                let waited = now - *leaving_since.get_or_insert(now);
+                local_base(&cfg.capteurs.url).as_ref() == Some(&lhm.base)
+                    && !controller.replaceable(&cfg.ventilateurs, waited)
+            });
+        if !leaving {
+            leaving_since = None;
+        }
+        if !unchanged && !leaving {
             if let Some((.., lhm)) = current.take() {
                 retire(lhm);
             }
@@ -697,9 +722,11 @@ fn run(app: &AppHandle, vue: &Vue) {
         let Some((_, controller, lhm)) = &mut current else { continue };
         controller.interval(cfg.capteurs.intervalle);
         let bureau = app.state::<Bureau>();
-        let mode = ouvrir(&bureau.choix).ventilation();
+        let mode = if leaving { Mode::Bios } else { ouvrir(&bureau.choix).ventilation() };
         let reading = vue.instantane();
-        let now = start.elapsed().as_secs_f64();
+        if leaving && reading.releve.is_none() {
+            leaving_since = Some(now); // LHM gone: the wait starts when it is back, and this controller restarts it
+        }
         let paused = RESTARTING.load(SeqCst);
         if controller.tick(now, reading.horodatage(), reading.releve.as_ref(), paused, mode, lhm) {
             bureau.menu.rendre_les_ventilateurs(&bureau);

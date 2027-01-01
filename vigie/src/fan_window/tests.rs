@@ -23,6 +23,16 @@ fn driven(command: &str, minimum: f64, arret: bool) -> Driven {
     Driven { commande: command.into(), minimum, arret }
 }
 
+fn setup(text: &str) -> Setup {
+    let cfg = config::lire(text).unwrap_or_default();
+    Setup { places: cfg.emplacements, driven: cfg.ventilateurs, error: None }
+}
+
+/// The setup starts from the file as it is.
+fn save(folder: &Path, places: &[Place], driven: &[Driven]) -> Result<Config, String> {
+    super::save(folder, &setup(&read(folder)), places, driven)
+}
+
 const C0: &str = "/lpc/a/0/control/0";
 const C2: &str = "/lpc/a/0/control/2";
 const C3: &str = "/lpc/a/0/control/3";
@@ -133,6 +143,27 @@ fn a_refused_value_writes_nothing() {
         assert!(error.contains(message), "{error}");
         assert_eq!(read(&d), MINE);
     }
+    fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn a_file_changed_meanwhile_is_not_overwritten() {
+    let started = setup(MINE);
+    let asked = || [driven(C0, 25.0, false), driven(C3, 50.0, true)];
+    let other = MINE.replace("20 # sure", "45 # sure");
+    let removed = &MINE[..MINE.find("# the front one").unwrap()];
+    let placed = format!("{MINE}[[emplacements]]\r\nplace = \"gpu\"\r\nnombre = 2\r\n");
+    for changed in [other.as_str(), removed, &placed] {
+        let d = folder("meanwhile", changed);
+        let error = super::save(&d, &started, &[], &asked()).unwrap_err();
+        assert!(error.contains("entre-temps"), "{error}");
+        assert_eq!(read(&d), changed);
+        fs::remove_dir_all(d).unwrap();
+    }
+    // Another section does not matter, and is kept
+    let d = folder("elsewhere", &MINE.replace("intervalle = 2", "intervalle = 3"));
+    super::save(&d, &started, &[], &asked()).unwrap();
+    assert!(read(&d).contains("intervalle = 3") && read(&d).contains("25 # sure"));
     fs::remove_dir_all(d).unwrap();
 }
 

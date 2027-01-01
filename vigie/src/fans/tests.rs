@@ -553,6 +553,31 @@ fn one_lost_null_is_not_a_stuck_fan() {
 }
 
 #[test]
+fn a_fan_is_forgotten_only_once_the_bios_has_it_back() {
+    let mut b = Bench::driving(Mode::Quiet, 40.0);
+    let kept = &configs()[1..]; // the processor's fan is no longer described
+    assert!(!b.controller.replaceable(kept, 0.0));
+    b.mode = Mode::Bios;
+    b.pc.chip(CPU).lose = 1;
+    b.turns(1);
+    assert!(b.command(CPU).is_some() && !b.controller.replaceable(kept, 2.0)); // accepted, but lost
+    b.turns(4);
+    assert!(b.commands() == [None; 3] && b.controller.replaceable(kept, 10.0));
+    // LHM no longer there: not for ever
+    let mut b = Bench::driving(Mode::Quiet, 40.0);
+    (b.mode, b.pc.down) = (Mode::Bios, true);
+    b.turns(3);
+    assert!(!b.controller.replaceable(kept, 6.0) && b.controller.replaceable(kept, HANDOVER));
+    // A stuck one is kept, unless the next description has it too
+    let mut b = Bench::driving(Mode::Quiet, 40.0);
+    b.pc.chip(CPU).killed_at(20);
+    b.mode = Mode::Bios;
+    b.turns(15);
+    assert!(b.command(CPU).is_some());
+    assert!(!b.controller.replaceable(kept, HANDOVER) && b.controller.replaceable(&configs(), 0.0));
+}
+
+#[test]
 fn a_slow_lhm_is_not_a_stuck_one() {
     let mut b = Bench::new(Mode::Quiet, 60.0);
     b.refresh = 10.0;

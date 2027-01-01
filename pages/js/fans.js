@@ -246,7 +246,11 @@ function commandList() {
   });
   // Moving a node takes its focus away: only when the list changes
   const list = $("commands");
-  if (nodes.length !== list.children.length || nodes.some((node, i) => list.children[i] !== node)) list.replaceChildren(...nodes);
+  if (nodes.length !== list.children.length || nodes.some((node, i) => list.children[i] !== node)) {
+    const focused = document.activeElement;
+    list.replaceChildren(...nodes);
+    if (list.contains(focused)) focused.focus();
+  }
 }
 
 // ---------------------------------------------------------------- everything together
@@ -286,10 +290,13 @@ async function read() {
 }
 
 async function poll() {
+  // Without readings, the names stay, never the speeds: what is being set up keeps its place
+  const silent = () => (live?.commands ?? []).map((c) => ({ ...c, rpm: null, value: null }));
   try {
-    live = await call("fan_state");
+    const next = await call("fan_state");
+    live = next.readings ? next : { ...next, commands: silent() };
   } catch {
-    live = live && { ...live, readings: false, cpu: null, gpu: null, commands: [] };
+    live = live && { ...live, readings: false, cpu: null, gpu: null, commands: silent() };
   }
   render();
 }
@@ -321,16 +328,21 @@ $("configure").addEventListener("click", async () => {
 $("cancel").addEventListener("click", () => leave());
 
 $("setup").addEventListener("input", () => { $("error").textContent = ""; });
+let saving = false;
 $("setup").addEventListener("submit", async (event) => {
   event.preventDefault();
+  if (saving) return;
+  saving = true;
   $("error").textContent = "";
   try {
-    await call("save_fans", toSave(draft, setup, live, nameOf));
+    await call("save_fans", { before: setup, ...toSave(draft, setup, live, nameOf) });
     await read();
     await poll();
-    leave("C'est enregistré, et déjà appliqué.");
+    leave("C'est enregistré, et appliqué dans quelques secondes.");
   } catch (error) {
     $("error").textContent = String(error);
+  } finally {
+    saving = false;
   }
 });
 

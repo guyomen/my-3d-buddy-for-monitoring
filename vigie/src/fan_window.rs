@@ -18,7 +18,7 @@ use toml_edit::{ArrayOfTables, DocumentMut, Item, Table, Value};
 const WINDOW: &str = "ventilateurs";
 
 /// What config.toml says now.
-#[derive(Serialize)]
+#[derive(Deserialize, Serialize)]
 pub struct Setup {
     places: Vec<Place>,
     driven: Vec<Ventilateur>,
@@ -123,14 +123,16 @@ pub fn choose_fan_mode(key: String, app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// `before`: what the setup started from.
 #[tauri::command]
 pub fn save_fans(
+    before: Setup,
     places: Vec<Place>,
     driven: Vec<Driven>,
     vue: State<'_, Vue>,
     bureau: State<'_, Bureau>,
 ) -> Result<(), String> {
-    let cfg = save(&bureau.dossier, &places, &driven)?;
+    let cfg = save(&bureau.dossier, &before, &places, &driven)?;
     reglages::apply(cfg, &vue, &bureau);
     Ok(())
 }
@@ -163,10 +165,17 @@ fn is_graphics(command: &str) -> bool {
 // ---------------------------------------------------------------- the file
 
 /// Nothing is written if the result is not valid.
-fn save(folder: &Path, places: &[Place], driven: &[Driven]) -> Result<Config, String> {
+fn save(folder: &Path, before: &Setup, places: &[Place], driven: &[Driven]) -> Result<Config, String> {
     let unreadable = |e| format!("Je n'écrase pas config.toml, qu'il faut d'abord corriger :\n{e}");
     let old = texte_actuel(folder).map_err(unreadable)?;
-    let new = edit(&old, places, driven, &config::lire(&old).map_err(unreadable)?)?;
+    let current = config::lire(&old).map_err(unreadable)?;
+    // Corrected in Notepad meanwhile: saving would undo that without a word
+    if (&current.emplacements, &current.ventilateurs) != (&before.places, &before.driven) {
+        return Err("Les ventilateurs ont changé dans config.toml entre-temps, je n'ai rien écrit. Cliquez sur \
+                    « Annuler », puis sur « Configurer », pour repartir du fichier."
+            .into());
+    }
+    let new = edit(&old, places, driven, &current)?;
     let cfg = config::lire(&new)?;
     if new != old || !folder.join("config.toml").exists() {
         ecrire(folder, &new)?;

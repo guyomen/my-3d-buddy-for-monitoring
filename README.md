@@ -174,7 +174,7 @@ tournent, leur vitesse, le sens de l'air et les températures. Les mêmes trois 
 
 *Configurer*, puis cliquez sur un emplacement (haut, bas, arrière, avant, processeur, carte graphique) : combien de ventilateurs, dans
 quel sens ils soufflent, et quelle commande les fait tourner. Plusieurs emplacements peuvent partager la même. Puis, pour chaque
-commande, cochez *Vigie règle sa vitesse* et donnez son minimum. *Enregistrer* applique tout de suite. Sans cette coche, le schéma
+commande, cochez *Vigie règle sa vitesse* et donnez son minimum. *Enregistrer* l'applique en quelques secondes. Sans cette coche, le schéma
 ne fait que montrer. La carte graphique règle ses ventilateurs toute seule.
 
 Pour savoir quelle commande fait tourner quoi, essayez-les une à une dans LibreHardwareMonitor (étape 1 plus bas).
