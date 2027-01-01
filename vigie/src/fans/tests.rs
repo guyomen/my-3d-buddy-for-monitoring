@@ -191,8 +191,12 @@ impl Bench {
             puissance: None,
             ventilateur: None,
         };
-        let command =
-            |i: usize, id: &str, speed| Commande { id: id.into(), valeur: self.shown[i], vitesse: Some(speed) };
+        let command = |i: usize, id: &str, speed| Commande {
+            id: id.into(),
+            valeur: self.shown[i],
+            vitesse: Some(speed),
+            ..Commande::default()
+        };
         let commandes = vec![command(0, CPU, 800.0), command(1, CASE, 600.0), command(2, FRONT, self.front_rpm)];
         Releve { cpu: Some(cpu), gpu: Some(gpu), commandes, ..Releve::default() }
     }

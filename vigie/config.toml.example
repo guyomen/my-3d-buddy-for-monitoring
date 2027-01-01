@@ -59,3 +59,12 @@ intensite = 100           # %, de 1 à 100
 # genre = "boitier"
 # minimum = 50
 # arret = true              # il peut s'arrêter quand il fait frais, en mode Silencieux ; jamais pour "processeur"
+
+# Où sont les ventilateurs dans le boîtier, pour le schéma de « Mes ventilateurs » (clic droit, Ventilateurs), qui
+# l'écrit pour vous. Seulement pour l'affichage : la vigie ne commande que les [[ventilateurs]] ci-dessus.
+#
+# [[emplacements]]
+# place = "haut"            # "haut", "bas", "arriere", "avant", "processeur" ou "gpu"
+# nombre = 2                # de 1 à 6
+# sens = "sort"             # "entre" ou "sort" ; pas pour "processeur" ni "gpu"
+# commande = "/lpc/it8689e/0/control/2"    # facultatif ; jamais pour "gpu"

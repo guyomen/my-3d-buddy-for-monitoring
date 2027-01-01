@@ -4,6 +4,16 @@ use std::{fs, path::Path};
 
 pub const EXEMPLE: &str = include_str!("../config.toml.example");
 
+/// The places of a case a fan can sit in: key in config.toml, name in a fan's `nom`, and whether its air goes in or out.
+pub const PLACES: [(&str, &str, bool); 6] = [
+    ("haut", "haut", true),
+    ("bas", "bas", true),
+    ("arriere", "arrière", true),
+    ("avant", "avant", true),
+    ("processeur", "processeur", false),
+    ("gpu", "carte graphique", false),
+];
+
 /// Les mesures comparées à des seuils, de la plus à la moins prioritaire.
 pub const SURVEILLEES: [&str; 8] = [
     "cpu_temperature",
@@ -28,10 +38,25 @@ pub struct Config {
     pub ia: Ia,
     /// Aucun par défaut : la vigie ne commande que ce qu'on lui décrit.
     pub ventilateurs: Vec<Ventilateur>,
+    /// Where the fans sit, for the fans window only: fans.rs never reads it, it drives from `ventilateurs`.
+    pub emplacements: Vec<Place>,
+}
+
+/// One `[[emplacements]]` table. Its fields are the keys of config.toml.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Place {
+    pub place: String,
+    pub nombre: i64,
+    /// "entre" or "sort"; none for the processor and the graphics card.
+    #[serde(default)]
+    pub sens: Option<String>,
+    #[serde(default)]
+    pub commande: Option<String>,
 }
 
 /// Un ventilateur à commander, une table `[[ventilateurs]]`.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Ventilateur {
     /// L'identifiant de sa commande dans LibreHardwareMonitor.
@@ -213,8 +238,8 @@ pub fn lire(texte: &str) -> Result<Config, String> {
     }
     for (i, v) in cfg.ventilateurs.iter().enumerate() {
         let faux = |quoi| Err(format!("[[ventilateurs]] « {} » : {quoi}", v.nom));
-        if !(v.commande.starts_with('/') && v.commande.contains("/control/")) {
-            return faux("commande attend un identifiant comme « /lpc/it8689e/0/control/0 ».");
+        if !est_une_commande(&v.commande) {
+            return faux(COMMANDE_ATTENDUE);
         }
         if cfg.ventilateurs[..i].iter().any(|autre| autre.commande == v.commande) {
             return faux("cette commande est déjà décrite plus haut.");
@@ -229,7 +254,44 @@ pub fn lire(texte: &str) -> Result<Config, String> {
             return faux("un ventilateur du processeur ne s'arrête jamais : retirez arret.");
         }
     }
+    verifier_les_emplacements(&cfg.emplacements)?;
     Ok(cfg)
+}
+
+const COMMANDE_ATTENDUE: &str = "commande attend un identifiant comme « /lpc/it8689e/0/control/0 ».";
+
+fn est_une_commande(commande: &str) -> bool {
+    commande.starts_with('/') && commande.contains("/control/")
+}
+
+fn verifier_les_emplacements(emplacements: &[Place]) -> Result<(), String> {
+    for (i, e) in emplacements.iter().enumerate() {
+        let faux = |quoi: &str| Err(format!("[[emplacements]] « {} » : {quoi}", e.place));
+        let Some(&(cle, _, boitier)) = PLACES.iter().find(|p| p.0 == e.place) else {
+            return faux("place attend \"haut\", \"bas\", \"arriere\", \"avant\", \"processeur\" ou \"gpu\".");
+        };
+        if emplacements[..i].iter().any(|autre| autre.place == e.place) {
+            return faux("cette place est déjà décrite plus haut.");
+        }
+        if !(1..=6).contains(&e.nombre) {
+            return faux("nombre attend un nombre de ventilateurs, de 1 à 6 ; sans ventilateur, retirez la table.");
+        }
+        match e.sens.as_deref() {
+            Some("entre" | "sort") if boitier => {}
+            _ if boitier => return faux("sens attend \"entre\" ou \"sort\"."),
+            Some(_) => return faux("retirez sens : il ne sert que pour haut, bas, arriere et avant."),
+            None => {}
+        }
+        if let Some(commande) = &e.commande {
+            if cle == "gpu" {
+                return faux("retirez commande : la carte graphique règle ses ventilateurs toute seule.");
+            }
+            if !est_une_commande(commande) {
+                return faux(COMMANDE_ATTENDUE);
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Un fichier illisible n'empêche pas de surveiller : on prend les valeurs par défaut, et l'erreur est affichée.
@@ -281,7 +343,8 @@ mod tests {
             .filter_map(|l| l.strip_prefix("# ").filter(|l| l.starts_with('[') || l.contains(" = ")))
             .map(|l| format!("{l}\n"))
             .collect();
-        assert!(!lire(&exemple).unwrap().ventilateurs.is_empty(), "{exemple}");
+        let exemple = lire(&exemple).unwrap();
+        assert!(!exemple.ventilateurs.is_empty() && !exemple.emplacements.is_empty());
         for (texte, message) in [
             (table("/lpc/a/fan/0", "boitier", "20", false), "identifiant"),
             (table("/a/control/0", "boitier", "20", false).repeat(2), "déjà décrite"),
@@ -293,6 +356,32 @@ mod tests {
         ] {
             let erreur = lire(&texte).unwrap_err();
             assert!(erreur.contains(message), "{erreur}");
+        }
+    }
+
+    #[test]
+    fn the_places() {
+        let table = |place: &str, rest: &str| format!("[[emplacements]]\nplace = \"{place}\"\n{rest}\n");
+        let good = table("haut", "nombre = 2\nsens = \"sort\"\ncommande = \"/a/control/2\"")
+            + &table("bas", "nombre = 6\nsens = \"entre\"\ncommande = \"/a/control/2\"")
+            + &table("processeur", "nombre = 1\ncommande = \"/a/control/0\"")
+            + &table("gpu", "nombre = 3");
+        assert_eq!(lire(&good).unwrap().emplacements.len(), 4);
+        for (text, message) in [
+            (table("gauche", "nombre = 1"), "place attend"),
+            (table("gpu", "nombre = 1").repeat(2), "déjà décrite"),
+            (table("gpu", "nombre = 0"), "de 1 à 6"),
+            (table("gpu", "nombre = 7"), "de 1 à 6"),
+            (table("gpu", "nombre = -1"), "de 1 à 6"),
+            (table("avant", "nombre = 1"), "sens attend"),
+            (table("avant", "nombre = 1\nsens = \"dehors\""), "sens attend"),
+            (table("processeur", "nombre = 1\nsens = \"sort\""), "retirez sens"),
+            (table("gpu", "nombre = 1\nsens = \"sort\""), "retirez sens"),
+            (table("avant", "nombre = 1\nsens = \"entre\"\ncommande = \"/a/fan/0\""), "identifiant"),
+            (table("gpu", "nombre = 1\ncommande = \"/gpu-amd/0/control/0\""), "toute seule"),
+        ] {
+            let error = lire(&text).unwrap_err();
+            assert!(error.contains(message), "{error}");
         }
     }
 

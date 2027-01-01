@@ -11,6 +11,7 @@ mod console;
 mod danses;
 mod ecran;
 mod etat;
+mod fan_window;
 mod fans;
 mod fenetres;
 mod ia;
@@ -83,6 +84,10 @@ fn main() {
             reglages::ouvrir_config,
             reglages::tester_led,
             reglages::modeles_ia,
+            fan_window::read_fans,
+            fan_window::fan_state,
+            fan_window::choose_fan_mode,
+            fan_window::save_fans,
             telephone::lire_telephone,
             telephone::activer_telephone,
             telephone::changer_code,

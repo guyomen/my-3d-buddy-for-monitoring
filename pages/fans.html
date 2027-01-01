@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mes ventilateurs</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="reglages.css">
+<link rel="stylesheet" href="fans.css">
+</head>
+<body>
+<main>
+  <header class="title">
+    <h1>Mes ventilateurs</h1>
+    <p id="saved" role="status"></p>
+    <button type="button" id="configure">Configurer</button>
+  </header>
+  <p id="file-error" class="file-error" role="alert"></p>
+  <section class="carte">
+    <div class="modes" role="group" aria-label="Qui règle les ventilateurs">
+      <button type="button" data-mode="ventilateurs-silencieux">Silencieux</button>
+      <button type="button" data-mode="ventilateurs-normal">Normal</button>
+      <button type="button" data-mode="ventilateurs-bios">Laisser faire le BIOS</button>
+    </div>
+    <p id="mode-help" class="aide" hidden>Pour choisir un mode, confiez au moins un ventilateur à la vigie : « Configurer ».</p>
+    <p class="temperatures"><span>Processeur <strong id="cpu">—</strong></span>
+      <span>Carte graphique <strong id="gpu">—</strong></span></p>
+    <p id="no-reading" class="aide" role="status"></p>
+  </section>
+  <section class="carte diagram-card">
+    <p id="invitation" class="invitation" hidden>Dites-moi où sont vos ventilateurs : cliquez sur « Configurer », puis sur un emplacement.</p>
+    <p id="pick" class="invitation" hidden>Cliquez sur un emplacement du schéma pour le décrire.</p>
+    <div id="case" class="case">
+      <svg id="drawing" viewBox="0 -8 380 476" aria-hidden="true"></svg>
+    </div>
+    <p class="air-key">
+      <span class="in">Air qui entre</span><span class="out">Air qui sort</span><span>Arrière à gauche, avant à droite</span>
+    </p>
+    <p id="summary" class="summary"></p>
+  </section>
+  <form id="setup" novalidate hidden>
+    <section class="carte" id="panel" hidden></section>
+    <section class="carte">
+      <h2>Qui les règle</h2>
+      <p id="nothing-listed" class="aide">Donnez une commande à un emplacement pour que la vigie puisse la régler.</p>
+      <div id="commands"></div>
+    </section>
+    <div class="pied">
+      <p id="error" role="alert"></p>
+      <button type="submit" class="principal">Enregistrer</button>
+      <button type="button" id="cancel">Annuler</button>
+    </div>
+  </form>
+</main>
+<script type="module" src="js/fans.js"></script>
+</body>
+</html>

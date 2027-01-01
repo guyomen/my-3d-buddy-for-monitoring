@@ -24,9 +24,12 @@ pub struct Releve {
 }
 
 /// Un ventilateur commandable : ce qu'il reçoit et comme il tourne.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Commande {
     pub id: String,
+    /// LibreHardwareMonitor's own names: the control ("Fan #1") and its chip, to tell two alike apart.
+    pub name: String,
+    pub chip: String,
     /// En %, quand un logiciel commande ; rien quand c'est le BIOS (« - »).
     pub valeur: Option<f64>,
     /// En tr/min, 0 compris.
@@ -218,30 +221,40 @@ fn parcourir(noeud: &Value, actuel: Option<usize>, trouves: &mut Vec<Materiel>) 
     }
 }
 
-/// Les capteurs d'un genre, avec leur identifiant : « - » aussi, que `parcourir` laisse de côté.
-fn capteurs_du_genre<'a>(noeud: &'a Value, genre: &str, trouves: &mut Vec<(&'a str, Option<f64>)>) {
+/// Les capteurs d'un genre, avec leur identifiant : « - » aussi, que `parcourir` laisse de côté. Avec leur nom et celui de
+/// leur matériel.
+fn capteurs_du_genre<'a>(noeud: &'a Value, genre: &str, chip: &'a str, trouves: &mut Vec<Trouve<'a>>) {
+    let chip = if noeud["HardwareId"].is_string() { noeud["Text"].as_str().unwrap_or_default() } else { chip };
     if noeud["Type"] == genre
         && let Some(id) = noeud["SensorId"].as_str()
     {
         let brut = noeud["RawValue"].as_str().filter(|b| !b.is_empty()).or_else(|| noeud["Value"].as_str());
-        trouves.push((id, brut.and_then(convertir)));
+        let name = noeud["Text"].as_str().unwrap_or_default();
+        trouves.push(Trouve { id, name, chip, valeur: brut.and_then(convertir) });
     }
     for enfant in noeud["Children"].as_array().into_iter().flatten() {
-        capteurs_du_genre(enfant, genre, trouves);
+        capteurs_du_genre(enfant, genre, chip, trouves);
     }
+}
+
+struct Trouve<'a> {
+    id: &'a str,
+    name: &'a str,
+    chip: &'a str,
+    valeur: Option<f64>,
 }
 
 /// La vitesse de « …/control/0 » est « …/fan/0 ».
 pub fn commandes(arbre: &Value) -> Vec<Commande> {
     let (mut commandes, mut vitesses) = (vec![], vec![]);
-    capteurs_du_genre(arbre, "Control", &mut commandes);
-    capteurs_du_genre(arbre, "Fan", &mut vitesses);
+    capteurs_du_genre(arbre, "Control", "", &mut commandes);
+    capteurs_du_genre(arbre, "Fan", "", &mut vitesses);
     commandes
         .into_iter()
-        .map(|(id, valeur)| {
+        .map(|Trouve { id, name, chip, valeur }| {
             let fan = id.replace("/control/", "/fan/");
-            let vitesse = vitesses.iter().find(|(autre, _)| *autre == fan).and_then(|v| v.1);
-            Commande { id: id.into(), valeur, vitesse }
+            let vitesse = vitesses.iter().find(|autre| autre.id == fan).and_then(|v| v.valeur);
+            Commande { id: id.into(), name: name.into(), chip: chip.into(), valeur, vitesse }
         })
         .collect()
 }
@@ -381,7 +394,10 @@ pub mod tests {
             ],
         ));
         let r = extraire(&reponse).unwrap();
-        let attendu = |id: &str, valeur, vitesse| Commande { id: id.into(), valeur, vitesse: Some(vitesse) };
+        let attendu = |id: &str, valeur, vitesse| {
+            let (name, chip) = ("x".into(), "ITE".into());
+            Commande { id: id.into(), name, chip, valeur, vitesse: Some(vitesse) }
+        };
         assert_eq!(
             r.commandes,
             [attendu("/lpc/x/0/control/0", None, 0.0), attendu("/lpc/x/0/control/3", Some(40.0), 996.0)]

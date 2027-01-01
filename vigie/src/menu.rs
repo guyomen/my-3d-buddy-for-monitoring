@@ -2,7 +2,7 @@
 use crate::choix::{BIOS, Choix, LUEUR, MODELE, MODES, PERSONNAGES, PIEDS, TAILLES, VENTILATEURS, cle_taille};
 use crate::commun::{explorer, ouvrir};
 use crate::fenetres::{Bureau, PERSONNAGE, ouvrir_mesures, redimensionner};
-use crate::{audit, capteurs, danses, fans, maj, minuteur, modeles, reglages, telephone};
+use crate::{audit, capteurs, danses, fan_window, fans, maj, minuteur, modeles, reglages, telephone};
 use std::{fs, os::windows::ffi::OsStrExt, path::PathBuf};
 use tauri::menu::{CheckMenuItem, IsMenuItem, Menu as MenuTauri, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -35,8 +35,8 @@ pub struct Menu {
     modele_3d: Submenu<Wry>,
     /// Grisé aussi : un dessin ne danse pas.
     danses: Submenu<Wry>,
-    /// Grisé tant que config.toml ne décrit aucun ventilateur.
-    ventilateurs: Submenu<Wry>,
+    /// The fan modes: greyed as long as config.toml describes no fan to drive.
+    modes: Vec<CheckMenuItem<Wry>>,
     /// Les lignes à cocher des sous-menus Taille, Modèle 3D et Ventilateurs.
     lignes: Vec<CheckMenuItem<Wry>>,
     pub version: MenuItem<Wry>,
@@ -68,7 +68,10 @@ impl Menu {
         let danses = Submenu::new(app, "Danse", choix.en_3d())?;
         let ventilation_lignes =
             VENTILATEURS.iter().map(|(cle, nom, _)| coche(cle, nom)).collect::<Result<Vec<_>, _>>()?;
-        let ventilateurs = sous_menu("Ventilateurs", ventilation, &ventilation_lignes)?;
+        // The window is always there: it is where the first fan gets described
+        let ventilateurs = sous_menu("Ventilateurs", true, &ventilation_lignes)?;
+        ventilateurs
+            .prepend_items(&[&ligne("mes-ventilateurs", "Mes ventilateurs…")?, &PredefinedMenuItem::separator(app)?])?;
         let version = ligne(maj::LIGNE, "Chercher une nouvelle version")?;
         let tout = MenuTauri::with_items(
             app,
@@ -93,16 +96,18 @@ impl Menu {
                 &ligne("quitter", "Quitter")?,
             ],
         )?;
-        Ok(Menu {
+        let menu = Menu {
             tout,
             demarrage,
             personnages,
             modele_3d,
             danses,
-            ventilateurs,
-            lignes: [tailles, ecarts, modes, vec![lueur], ventilation_lignes].concat(),
+            lignes: [tailles, ecarts, modes, vec![lueur], ventilation_lignes.clone()].concat(),
+            modes: ventilation_lignes,
             version,
-        })
+        };
+        menu.activer_ventilateurs(ventilation);
+        Ok(menu)
     }
 
     pub fn montrer(&self, f: &WebviewWindow) -> tauri::Result<()> {
@@ -119,7 +124,9 @@ impl Menu {
     }
 
     pub fn activer_ventilateurs(&self, actif: bool) {
-        let _ = self.ventilateurs.set_enabled(actif);
+        for mode in &self.modes {
+            let _ = mode.set_enabled(actif);
+        }
     }
 
     /// Un ventilateur ne tourne plus : retour au BIOS, jusqu'à ce qu'on rechoisisse un mode.
@@ -234,6 +241,7 @@ pub fn clic(app: &AppHandle, id: &str) {
         }
         "telephone" => telephone::montrer(app),
         "reglages" => reglages::ouvrir(app),
+        "mes-ventilateurs" => fan_window::open(app),
         maj::LIGNE => maj::choisir(),
         "ajouter" => {
             let app = app.clone();
@@ -326,7 +334,7 @@ fn ajouter_danse(app: &AppHandle) {
     }
 }
 
-fn choisir(app: &AppHandle, id: &str) {
+pub fn choisir(app: &AppHandle, id: &str) {
     let bureau = app.state::<Bureau>();
     let choix = {
         let mut choix = ouvrir(&bureau.choix);

@@ -164,8 +164,20 @@ se fige, elle le dit : clic droit, *Relancer LibreHardwareMonitor*.
 ## Les ventilateurs (facultatif)
 
 La vigie peut régler la vitesse des ventilateurs à la place du BIOS, par LibreHardwareMonitor. Clic droit, *Ventilateurs* :
-*Silencieux*, *Normal* (les mêmes courbes, 8 °C plus tôt, sans arrêt) ou *Laisser faire le BIOS*, le choix de départ. La ligne reste
-grise tant que vous n'avez décrit aucun ventilateur, et ne marche qu'avec un LibreHardwareMonitor sur ce PC.
+*Silencieux*, *Normal* (les mêmes courbes, 8 °C plus tôt, sans arrêt) ou *Laisser faire le BIOS*, le choix de départ. Ces trois
+choix restent gris tant qu'elle n'a aucun ventilateur à régler, et ne marchent qu'avec un LibreHardwareMonitor sur ce PC.
+
+### Mes ventilateurs
+
+Clic droit, *Ventilateurs*, *Mes ventilateurs…* : un schéma de votre boîtier, vu de côté (l'avant à droite), avec vos ventilateurs qui
+tournent, leur vitesse, le sens de l'air et les températures. Les mêmes trois choix sont en haut.
+
+*Configurer*, puis cliquez sur un emplacement (haut, bas, arrière, avant, processeur, carte graphique) : combien de ventilateurs, dans
+quel sens ils soufflent, et quelle commande les fait tourner. Plusieurs emplacements peuvent partager la même. Puis, pour chaque
+commande, cochez *Vigie règle sa vitesse* et donnez son minimum. *Enregistrer* applique tout de suite. Sans cette coche, le schéma
+ne fait que montrer. La carte graphique règle ses ventilateurs toute seule.
+
+Pour savoir quelle commande fait tourner quoi, essayez-les une à une dans LibreHardwareMonitor (étape 1 plus bas).
 
 **Le risque** : un mauvais réglage peut faire surchauffer le PC. Au moindre doute (capteurs perdus ou figés, ventilateur qui ne tourne
 pas, vigie quittée, Windows qui s'éteint), elle rend la main au BIOS. Un second `vigie.exe`, sans fenêtre, le fait si la vigie
@@ -177,8 +189,10 @@ redémarrage du PC : la vigie continue alors de les régler, et vous le dit. La 
 Avant de fermer LibreHardwareMonitor vous-même, choisissez *Laisser faire le BIOS* et attendez quelques secondes : sinon, elle
 prend cette fermeture pour une panne et le relance.
 
-Pour décrire un ventilateur, dans `%APPDATA%\Vigie\config.toml` (un exemple est en commentaire à la fin d'un fichier neuf, et dans
-`vigie/config.toml.example`) :
+### Dans le fichier
+
+La fenêtre écrit `%APPDATA%\Vigie\config.toml` pour vous, sans toucher à vos commentaires. Vous pouvez aussi le faire à la main (un
+exemple est en commentaire à la fin d'un fichier neuf, et dans `vigie/config.toml.example`) :
 
 1. Dans LibreHardwareMonitor, sous la carte mère, la partie *Controls* : clic droit sur une ligne, *Control*, essayez quelques
    valeurs et regardez la vitesse correspondante dans *Fans*, puis remettez *Default*.
@@ -189,6 +203,8 @@ Pour décrire un ventilateur, dans `%APPDATA%\Vigie\config.toml` (un exemple est
    s'arrêter quand il fait frais, après une minute et demie au calme.
 
 Ensuite : clic droit, *Réglages…*, *Enregistrer*.
+
+Les tables `[[emplacements]]` du même fichier ne servent qu'au schéma.
 
 ## Personnages en 3D
 

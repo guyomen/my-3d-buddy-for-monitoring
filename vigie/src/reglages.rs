@@ -92,10 +92,15 @@ pub fn lire_reglages(vue: State<'_, Vue>, bureau: State<'_, Bureau>) -> Fiche {
 #[tauri::command]
 pub fn enregistrer_reglages(saisie: Saisie, vue: State<'_, Vue>, bureau: State<'_, Bureau>) -> Result<(), String> {
     let cfg = enregistrer(&bureau.dossier, &saisie)?;
+    apply(cfg, &vue, &bureau);
+    Ok(())
+}
+
+/// A config.toml that has just been written, given to the running vigie.
+pub fn apply(cfg: Config, vue: &Vue, bureau: &Bureau) {
     bureau.menu.activer_ventilateurs(fans::available(&cfg));
     vue.changer(cfg);
     *commun::ouvrir(&bureau.erreur) = None; // il fallait que le fichier soit corrigé pour en arriver là
-    Ok(())
 }
 
 #[tauri::command]
@@ -136,7 +141,7 @@ fn verifier(led: &Led) -> Result<(), String> {
 // ---------------------------------------------------------------- le fichier
 
 /// Un fichier effacé repart de l'exemple, commentaires compris.
-fn texte_actuel(dossier: &Path) -> Result<String, String> {
+pub fn texte_actuel(dossier: &Path) -> Result<String, String> {
     match fs::read_to_string(dossier.join("config.toml")) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(config::EXEMPLE.into()),
         lu => lu.map_err(|e| e.to_string()),
@@ -196,12 +201,16 @@ fn modifier(texte: &str, saisie: &Saisie, ancien: &Config) -> Result<String, Str
         poser(&mut doc, section, cle, valeur)?;
     }
     let nouveau = doc.to_string();
-    // Le Bloc-notes écrit des fins de ligne Windows : on les garde
-    Ok(if texte.contains("\r\n") { nouveau.replace("\r\n", "\n").replace('\n', "\r\n") } else { nouveau })
+    Ok(keep_line_ends(texte, nouveau))
+}
+
+/// Notepad writes Windows line ends: `new` keeps those of `old`.
+pub fn keep_line_ends(old: &str, new: String) -> String {
+    if old.contains("\r\n") { new.replace("\r\n", "\n").replace('\n', "\r\n") } else { new }
 }
 
 /// « 80 » et non « 80.0 ».
-fn nombre(v: f64) -> Value {
+pub fn nombre(v: f64) -> Value {
     if v.fract() == 0.0 && v.abs() < 1e15 { (v as i64).into() } else { v.into() }
 }
 
@@ -225,7 +234,7 @@ fn poser(doc: &mut DocumentMut, section: &str, cle: &str, mut valeur: Value) -> 
 }
 
 /// Par un fichier à côté, puis renommé : une coupure ne laisse jamais un fichier à moitié écrit.
-fn ecrire(dossier: &Path, texte: &str) -> Result<(), String> {
+pub fn ecrire(dossier: &Path, texte: &str) -> Result<(), String> {
     let provisoire = dossier.join("config.toml.nouveau");
     let essai = || {
         fs::create_dir_all(dossier)?;

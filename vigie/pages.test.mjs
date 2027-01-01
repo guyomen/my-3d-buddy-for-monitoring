@@ -1,6 +1,7 @@
 // Les parties des pages qui n'ont besoin ni d'un navigateur ni de l'application : node --test vigie/pages.test.mjs
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { commandName, coolsProcessor, draftOf, leavesProcessor, listedCommands, placeInfo, sharing, spinRate, summary, toSave } from "../pages/js/airflow.js";
 import { creerBulle } from "../pages/js/bulle.js";
 import { creerCaresse } from "../pages/js/caresse.js";
 import { morceaux } from "../pages/js/courbes.js";
@@ -99,4 +100,69 @@ test("un message du téléphone propose de répondre", () => {
   assert.deepEqual(lire("config.toml"), ["config.toml", false, true]);
   bulle.taire("annonce");
   assert.deepEqual(lire(), ["Oups", false, true]);
+});
+
+const FANS = { readings: true, gpu_rpm: 0, commands: [
+  { id: "/a/control/0", name: "Fan #1", rpm: 475, value: 20 },
+  { id: "/a/control/2", name: "Fan #3", rpm: 321, value: null },
+  { id: "/a/control/3", name: "Fan #4", rpm: 0, value: 0 },
+] };
+const PLACED = {
+  haut: { nombre: 2, sens: "sort", commande: "/a/control/2" },
+  bas: { nombre: 2, sens: "entre", commande: "/a/control/2" },
+  avant: { nombre: 1, sens: "entre", commande: "/a/control/3" },
+  processeur: { nombre: 2, sens: null, commande: "/a/control/0" },
+  gpu: { nombre: 2, sens: null, commande: null },
+};
+
+test("a place says its speed, and never an old one", () => {
+  assert.equal(commandName("Fan #12 (ITE)"), "n° 12 (ITE)");
+  assert.equal(commandName("CPU Fan"), "CPU Fan");
+  const lines = (key, live = FANS, entry = PLACED[key]) => placeInfo(key, entry, live).lines;
+  assert.deepEqual(lines("processeur"), ["475 tr/min", "20 %"]);
+  assert.deepEqual(lines("haut"), ["321 tr/min", "BIOS"]);
+  assert.deepEqual(lines("avant"), ["à l'arrêt", "0 %"]);
+  assert.deepEqual(lines("gpu"), ["à l'arrêt"]);
+  assert.deepEqual(lines("arriere"), ["vide"]);
+  assert.deepEqual(lines("haut", FANS, { nombre: 1, commande: null }), ["vitesse inconnue"]);
+  for (const key of ["haut", "gpu"]) assert.deepEqual(lines(key, { ...FANS, readings: false }), ["vitesse inconnue"]);
+  assert.deepEqual([spinRate(null), spinRate(0), spinRate(300), spinRate(9000)], [0, 0, 0.5, 2.5]);
+});
+
+test("shared commands are linked, and the air is counted", () => {
+  const shared = sharing(PLACED);
+  assert.deepEqual(Object.keys(shared), ["haut", "bas"]);
+  assert.equal(shared.haut.mark, shared.bas.mark);
+  assert.equal(shared.haut.text, "commande partagée avec Bas");
+  assert.equal(summary(PLACED), "L'air : 3 ventilateurs le font entrer, 2 le font sortir.");
+  assert.equal(summary({ arriere: { nombre: 1, sens: "sort" } }),
+    "L'air : aucun ventilateur ne le fait entrer, 1 le fait sortir.");
+  assert.equal(summary({ avant: { nombre: 1, sens: "entre" } }), "L'air : 1 ventilateur le fait entrer, aucun ne le fait sortir.");
+  assert.equal(summary({ gpu: { nombre: 2 } }), "L'air : aucun ventilateur du boîtier n'est placé.");
+});
+
+test("the setup saves the placed fans and those ticked", () => {
+  const setup = {
+    places: Object.entries(PLACED).map(([place, e]) => ({ place, ...e })),
+    driven: [{ commande: "/a/control/0", nom: "x", genre: "processeur", minimum: 20, arret: false }],
+  };
+  const draft = draftOf(setup), name = (id) => id;
+  assert.deepEqual(listedCommands(draft, setup, FANS), ["/a/control/0", "/a/control/2", "/a/control/3"]);
+  assert.deepEqual(toSave(draft, setup, FANS, name).driven, [{ commande: "/a/control/0", minimum: 20, arret: false }]);
+  draft.driven["/a/control/3"] = { on: true, minimum: "50", arret: true };
+  draft.driven["/a/control/0"].arret = true;          // the processor's fan never stops
+  assert.deepEqual(toSave(draft, setup, FANS, name).driven.map((f) => f.arret), [false, true]);
+  const C0 = "/a/control/0", state = () => [coolsProcessor(draft, setup, C0), leavesProcessor(draft, setup, C0)];
+  assert.deepEqual(state(), [true, false]);
+  draft.places.processeur.nombre = 0;                 // placed nowhere: still the processor's, as config.toml says
+  assert.deepEqual(state(), [true, false]);
+  draft.places.arriere = { nombre: 1, sens: "sort", commande: C0 };
+  assert.deepEqual(state(), [false, true]);
+  draft.places.arriere.nombre = 0;
+  draft.places.processeur.nombre = 2;
+  draft.places.avant.nombre = 0;                      // ticked, then taken off the diagram: not sent
+  assert.deepEqual(toSave(draft, setup, FANS, name).driven.map((f) => f.commande), ["/a/control/0"]);
+  assert.deepEqual(toSave(draft, setup, FANS, name).places.map((p) => p.place), ["haut", "bas", "processeur", "gpu"]);
+  draft.driven["/a/control/0"].minimum = "";
+  assert.throws(() => toSave(draft, setup, FANS, name), /un nombre est attendu/);
 });

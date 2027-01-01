@@ -333,7 +333,7 @@ mod tests {
         for tour in 0..12 {
             let mut releve = extraire(&arbre("50,0 °C", "63,2 %")).unwrap();
             let valeur = Some(f64::from(tour));
-            releve.commandes = vec![capteurs::Commande { id: "x".into(), valeur, vitesse: None }];
+            releve.commandes = vec![capteurs::Commande { id: "x".into(), valeur, ..capteurs::Commande::default() }];
             m.noter(Ok(releve));
         }
         assert_eq!(json(&m)["etat"], "deconnecte");
