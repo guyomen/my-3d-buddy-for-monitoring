@@ -26,6 +26,23 @@ pub struct Config {
     pub annonces: Annonces,
     pub sons: Sons,
     pub ia: Ia,
+    /// Aucun par défaut : la vigie ne commande que ce qu'on lui décrit.
+    pub ventilateurs: Vec<Ventilateur>,
+}
+
+/// Un ventilateur à commander, une table `[[ventilateurs]]`.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Ventilateur {
+    /// L'identifiant de sa commande dans LibreHardwareMonitor.
+    pub commande: String,
+    pub nom: String,
+    /// « processeur » ou « boitier ».
+    pub genre: String,
+    /// En % : jamais moins, sauf arrêt.
+    pub minimum: f64,
+    #[serde(default)]
+    pub arret: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -194,6 +211,24 @@ pub fn lire(texte: &str) -> Result<Config, String> {
             return Err(format!("[seuils] {mesure} : [attention, alerte] est attendu, du plus petit au plus grand."));
         }
     }
+    for (i, v) in cfg.ventilateurs.iter().enumerate() {
+        let faux = |quoi| Err(format!("[[ventilateurs]] « {} » : {quoi}", v.nom));
+        if !(v.commande.starts_with('/') && v.commande.contains("/control/")) {
+            return faux("commande attend un identifiant comme « /lpc/it8689e/0/control/0 ».");
+        }
+        if cfg.ventilateurs[..i].iter().any(|autre| autre.commande == v.commande) {
+            return faux("cette commande est déjà décrite plus haut.");
+        }
+        if !["processeur", "boitier"].contains(&v.genre.as_str()) {
+            return faux("genre attend \"processeur\" ou \"boitier\".");
+        }
+        if !(1.0..=100.0).contains(&v.minimum) {
+            return faux("minimum attend un nombre de 1 à 100.");
+        }
+        if v.arret && v.genre == "processeur" {
+            return faux("un ventilateur du processeur ne s'arrête jamais : retirez arret.");
+        }
+    }
     Ok(cfg)
 }
 
@@ -225,6 +260,40 @@ mod tests {
         assert!(!cfg.led.active); // un fichier d'avant la LED reste valable
         assert_eq!(cfg.ia.modele, ""); // et d'avant l'IA
         assert_eq!(lire("[ia]\nmodele = \"petit:1b\"").unwrap().ia.modele, "petit:1b");
+    }
+
+    #[test]
+    fn les_ventilateurs() {
+        let table = |commande: &str, genre: &str, minimum: &str, arret: bool| {
+            format!(
+                "[[ventilateurs]]\ncommande = \"{commande}\"\nnom = \"x\"\ngenre = \"{genre}\"\n\
+                 minimum = {minimum}\narret = {arret}\n"
+            )
+        };
+        assert!(Config::default().ventilateurs.is_empty());
+        let bon =
+            table("/lpc/a/control/0", "processeur", "20", false) + &table("/lpc/a/control/3", "boitier", "50", true);
+        assert_eq!(lire(&bon).unwrap().ventilateurs.len(), 2);
+        // L'exemple en commentaire est valable une fois décommenté
+        let exemple: String = EXEMPLE
+            .lines()
+            .skip_while(|l| !l.starts_with("# [[ventilateurs]]"))
+            .filter_map(|l| l.strip_prefix("# ").filter(|l| l.starts_with('[') || l.contains(" = ")))
+            .map(|l| format!("{l}\n"))
+            .collect();
+        assert!(!lire(&exemple).unwrap().ventilateurs.is_empty(), "{exemple}");
+        for (texte, message) in [
+            (table("/lpc/a/fan/0", "boitier", "20", false), "identifiant"),
+            (table("/a/control/0", "boitier", "20", false).repeat(2), "déjà décrite"),
+            (table("/a/control/0", "gpu", "20", false), "\"processeur\" ou \"boitier\""),
+            (table("/a/control/0", "boitier", "0", false), "de 1 à 100"),
+            (table("/a/control/0", "boitier", "101", false), "de 1 à 100"),
+            (table("/a/control/0", "processeur", "20", true), "ne s'arrête jamais"),
+            ("[[ventilateurs]]\nnom = \"x\"".into(), "commande"),
+        ] {
+            let erreur = lire(&texte).unwrap_err();
+            assert!(erreur.contains(message), "{erreur}");
+        }
     }
 
     #[test]

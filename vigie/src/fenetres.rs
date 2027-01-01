@@ -6,7 +6,7 @@ use crate::menu::{self, Menu};
 use crate::moniteur::{Historique, Instantane, Vue};
 use crate::promenade::Mode;
 use crate::suivi::{self, Masque, Reperes};
-use crate::{danses, ecran, maj, modeles};
+use crate::{danses, ecran, fans, maj, modeles};
 use serde::Serialize;
 use std::{path::PathBuf, sync::Mutex};
 use tauri::ipc::Response;
@@ -221,7 +221,7 @@ pub fn redimensionner(f: &WebviewWindow, taille: u32) -> tauri::Result<()> {
 
 pub fn installer(app: &mut App, dossier: PathBuf, erreur: Option<String>) -> tauri::Result<()> {
     let choix = Choix::lire(&dossier);
-    let menu = Menu::new(app, &choix)?;
+    let menu = Menu::new(app, &choix, fans::available(&app.state::<Vue>().cfg()))?;
     menu::installer_icone(app, &menu)?;
     let (taille, version) = (dimensions(choix.taille(), app.primary_monitor()?.as_ref()), menu.version.clone());
     app.manage(Bureau {

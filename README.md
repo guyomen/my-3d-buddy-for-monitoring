@@ -15,6 +15,8 @@ Vous pouvez aussi ajouter [vos propres modèles 3D](#personnages-en-3d). La tail
 Elles font la sieste quand il ne se passe rien, s'agitent quand le PC travaille, transpirent quand ça chauffe, s'emmêlent quand
 la place manque et paniquent quand c'est grave.
 
+Si vous le lui demandez, elle peut aussi [régler les ventilateurs](#les-ventilateurs-facultatif).
+
 ## Installer
 
 Téléchargez [**Vigie-setup.exe**](https://github.com/guyomen/my-3d-buddy-for-monitoring/releases/latest/download/Vigie-setup.exe)
@@ -159,6 +161,32 @@ se fige, elle le dit : clic droit, *Relancer LibreHardwareMonitor*.
   vitesse des ventilateurs. N'ouvrez pas le port 8085 dans le pare-feu.
 - Désinstaller la vigie ne le retire pas : décochez *Run On Windows Startup*, quittez-le, puis effacez son dossier.
 
+## Les ventilateurs (facultatif)
+
+La vigie peut régler la vitesse des ventilateurs à la place du BIOS, par LibreHardwareMonitor. Clic droit, *Ventilateurs* :
+*Silencieux*, *Normal* (les mêmes courbes, 8 °C plus tôt, sans arrêt) ou *Laisser faire le BIOS*, le choix de départ. La ligne reste
+grise tant que vous n'avez décrit aucun ventilateur, et ne marche qu'avec un LibreHardwareMonitor sur ce PC.
+
+**Le risque** : un mauvais réglage peut faire surchauffer le PC. Au moindre doute (capteurs perdus ou figés, ventilateur qui ne tourne
+pas, vigie quittée, Windows qui s'éteint), elle rend la main au BIOS. Un second `vigie.exe`, sans fenêtre, le fait si la vigie
+disparaît ; si les deux sont arrêtés de force en même temps (« Fin de tâche », installation d'une mise à jour), les ventilateurs
+restent à leur dernière vitesse : quittez la vigie par son menu avant de mettre à jour. Si LibreHardwareMonitor plante pendant
+qu'elle les règle, elle le relance. Une fois arrêté de force puis relancé, il ne sait plus rendre la main au BIOS jusqu'au
+redémarrage du PC : la vigie continue alors de les régler, et vous le dit. La quitter à ce moment-là les laisse à fond.
+
+Pour décrire un ventilateur, dans `%APPDATA%\Vigie\config.toml` (un exemple est en commentaire à la fin d'un fichier neuf, et dans
+`vigie/config.toml.example`) :
+
+1. Dans LibreHardwareMonitor, sous la carte mère, la partie *Controls* : clic droit sur une ligne, *Control*, essayez quelques
+   valeurs et regardez la vitesse correspondante dans *Fans*, puis remettez *Default*.
+2. L'identifiant (`commande`) est le `SensorId` de cette ligne dans `http://127.0.0.1:8085/data.json`, par exemple
+   `/lpc/it8689e/0/control/0`.
+3. Le `minimum` est la plus petite valeur où il tourne et repart à coup sûr après un arrêt, avec un peu de marge.
+4. `genre` : `"processeur"` pour ceux du ventirad, `"boitier"` pour les autres. `arret = true` permet à un ventilateur du boîtier de
+   s'arrêter quand il fait frais.
+
+Ensuite : clic droit, *Réglages…*, *Enregistrer*.
+
 ## Personnages en 3D
 
 Clic droit, *Personnage*, *Ajouter un modèle 3D…* : choisissez un fichier `.vrm`, il apparaît aussitôt et reste dans le menu. Il
@@ -300,6 +328,7 @@ L'application est dans `vigie/` : du Rust, et [Tauri](https://v2.tauri.app/) pou
   dit (des phrases écrites d'avance, sans IA), `moniteur.rs` répète tout ça toutes les 2 secondes.
 - `audit.rs` juge le PC avec des règles, d'après ce que lit `inventaire.rs` et ce que la surveillance sait. Sa page : `audit.html`.
 - `ia.rs` parle à Ollama, et contrôle ce qu'il écrit avant de le montrer.
+- `fans.rs` règle les ventilateurs, et contient le gardien qui les rend au BIOS si la vigie disparaît.
 - `led.rs` choisit la couleur de la LED et ne l'envoie que si elle change, ou pour la prolonger : la station l'éteint après
   10 secondes sans nouvelles.
 - `annonces.rs` : la file de ce qu'elle a à dire ou à jouer, et `--action`. S'en servent `minuteur.rs`, `bilan.rs` (les

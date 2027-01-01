@@ -1,8 +1,8 @@
 //! Le menu du clic droit et l'icône près de l'horloge.
-use crate::choix::{Choix, LUEUR, MODELE, MODES, PERSONNAGES, PIEDS, TAILLES, cle_taille};
+use crate::choix::{BIOS, Choix, LUEUR, MODELE, MODES, PERSONNAGES, PIEDS, TAILLES, VENTILATEURS, cle_taille};
 use crate::commun::{explorer, ouvrir};
 use crate::fenetres::{Bureau, PERSONNAGE, ouvrir_mesures, redimensionner};
-use crate::{audit, capteurs, danses, maj, minuteur, modeles, reglages, telephone};
+use crate::{audit, capteurs, danses, fans, maj, minuteur, modeles, reglages, telephone};
 use std::{fs, os::windows::ffi::OsStrExt, path::PathBuf};
 use tauri::menu::{CheckMenuItem, IsMenuItem, Menu as MenuTauri, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -35,14 +35,16 @@ pub struct Menu {
     modele_3d: Submenu<Wry>,
     /// Grisé aussi : un dessin ne danse pas.
     danses: Submenu<Wry>,
-    /// Les lignes à cocher des sous-menus Taille et Modèle 3D.
+    /// Grisé tant que config.toml ne décrit aucun ventilateur.
+    ventilateurs: Submenu<Wry>,
+    /// Les lignes à cocher des sous-menus Taille, Modèle 3D et Ventilateurs.
     lignes: Vec<CheckMenuItem<Wry>>,
     pub version: MenuItem<Wry>,
 }
 
 impl Menu {
     /// Les sous-menus des personnages et des danses restent à remplir.
-    pub fn new(app: &App, choix: &Choix) -> tauri::Result<Self> {
+    pub fn new(app: &App, choix: &Choix, ventilation: bool) -> tauri::Result<Self> {
         let ligne = |id: &str, texte: &str| MenuItem::with_id(app, id, texte, true, None::<&str>);
         let actif = app.autolaunch().is_enabled().unwrap_or(false);
         let demarrage = CheckMenuItem::with_id(app, "demarrage", "Lancer avec Windows", true, actif, None::<&str>)?;
@@ -64,6 +66,9 @@ impl Menu {
             &sous_menu("Écart des pieds", true, &ecarts)?,
         ])?;
         let danses = Submenu::new(app, "Danse", choix.en_3d())?;
+        let ventilation_lignes =
+            VENTILATEURS.iter().map(|(cle, nom, _)| coche(cle, nom)).collect::<Result<Vec<_>, _>>()?;
+        let ventilateurs = sous_menu("Ventilateurs", ventilation, &ventilation_lignes)?;
         let version = ligne(maj::LIGNE, "Chercher une nouvelle version")?;
         let tout = MenuTauri::with_items(
             app,
@@ -78,6 +83,7 @@ impl Menu {
                 &modele_3d,
                 &danses,
                 &PredefinedMenuItem::separator(app)?,
+                &ventilateurs,
                 &demarrage,
                 &ligne("capteurs", "Relancer LibreHardwareMonitor")?,
                 &version,
@@ -93,7 +99,8 @@ impl Menu {
             personnages,
             modele_3d,
             danses,
-            lignes: [tailles, ecarts, modes, vec![lueur]].concat(),
+            ventilateurs,
+            lignes: [tailles, ecarts, modes, vec![lueur], ventilation_lignes].concat(),
             version,
         })
     }
@@ -109,6 +116,21 @@ impl Menu {
         }
         let _ = self.modele_3d.set_enabled(choix.en_3d());
         let _ = self.danses.set_enabled(choix.en_3d());
+    }
+
+    pub fn activer_ventilateurs(&self, actif: bool) {
+        let _ = self.ventilateurs.set_enabled(actif);
+    }
+
+    /// Un ventilateur ne tourne plus : retour au BIOS, jusqu'à ce qu'on rechoisisse un mode.
+    pub fn rendre_les_ventilateurs(&self, bureau: &Bureau) {
+        let choix = {
+            let mut choix = ouvrir(&bureau.choix);
+            choix.appliquer(BIOS);
+            choix.clone()
+        };
+        self.cocher(&choix);
+        choix.garder(&bureau.dossier);
     }
 
     pub fn remplir(&self, app: &AppHandle, bureau: &Bureau) -> tauri::Result<()> {
@@ -202,7 +224,7 @@ pub fn clic(app: &AppHandle, id: &str) {
         }
         "capteurs" => {
             std::thread::spawn(|| {
-                if !capteurs::relancer() {
+                if !fans::during_restart(capteurs::relancer) {
                     prevenir(
                         "Je ne peux pas le relancer : sa tâche planifiée est introuvable, ou refusée par Windows. \
                         Dans LibreHardwareMonitor, cochez Options > Run On Windows Startup.",

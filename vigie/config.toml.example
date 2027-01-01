@@ -43,3 +43,19 @@ intensite = 100           # %, de 1 à 100
 # vert, jaune à moins de 20 °C, rouge à moins de 10 °C. Attention : mauve si c'est la chaleur, sinon un éclair blanc.
 # Alerte : mauve ou blanc clignotant. Cyan clignotant : elle a quelque chose à dire. Une couleur choisie dans l'appli de la station est respectée ; « Éteindre » la rend
 # à la vigie. « Éteindre » pendant que la vigie s'en sert : elle ne la rallume que pour un nouveau problème.
+
+# Les ventilateurs, pour que la vigie puisse les régler (clic droit, Ventilateurs). Aucun par défaut : voir README.md
+# avant d'en décrire. Une table par ventilateur, ou par groupe branché ensemble. Les valeurs changent d'un PC à l'autre.
+#
+# [[ventilateurs]]
+# commande = "/lpc/it8689e/0/control/0"    # l'identifiant dans LibreHardwareMonitor
+# nom = "ventirad"
+# genre = "processeur"      # "processeur" ou "boitier"
+# minimum = 20              # %, la plus petite vitesse où il tourne encore
+#
+# [[ventilateurs]]
+# commande = "/lpc/it8689e/0/control/3"
+# nom = "façade"
+# genre = "boitier"
+# minimum = 50
+# arret = true              # il peut s'arrêter quand il fait frais, en mode Silencieux ; jamais pour "processeur"

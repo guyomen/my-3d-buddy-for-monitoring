@@ -2,6 +2,7 @@
 //! le tout à la vigie en marche.
 use crate::commun;
 use crate::config::{self, Annonces, Capteurs, Config, Ia, Led, SURVEILLEES, Sons};
+use crate::fans;
 use crate::fenetres::Bureau;
 use crate::ia::{self, Modele};
 use crate::led;
@@ -90,7 +91,9 @@ pub fn lire_reglages(vue: State<'_, Vue>, bureau: State<'_, Bureau>) -> Fiche {
 
 #[tauri::command]
 pub fn enregistrer_reglages(saisie: Saisie, vue: State<'_, Vue>, bureau: State<'_, Bureau>) -> Result<(), String> {
-    vue.changer(enregistrer(&bureau.dossier, &saisie)?);
+    let cfg = enregistrer(&bureau.dossier, &saisie)?;
+    bureau.menu.activer_ventilateurs(fans::available(&cfg));
+    vue.changer(cfg);
     *commun::ouvrir(&bureau.erreur) = None; // il fallait que le fichier soit corrigé pour en arriver là
     Ok(())
 }
@@ -297,6 +300,19 @@ mod tests {
         assert!(texte.starts_with("# mon PC\r\n[capteurs]\r\nintervalle = 5 # lent\r\nhistorique = 20\r\n"), "{texte}");
         assert!(texte.contains("\r\n[led]\r\nactive = true\r\n") && texte.contains("[annonces]\r\npause = 50\r\n"));
         assert!(!texte.contains("[seuils]") && !texte.replace("\r\n", "").contains('\n'), "{texte}");
+        fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn les_ventilateurs_sont_preserves() {
+        let tables = "# mes ventilos\n[[ventilateurs]]\ncommande = \"/a/control/0\"\nnom = \"cpu\"\n\
+                      genre = \"processeur\"\nminimum = 20 # mesuré\n";
+        let d = dossier("ventilateurs", tables);
+        let mut s = saisie(tables);
+        s.led.active = true;
+        let cfg = enregistrer(&d, &s).unwrap();
+        assert_eq!(cfg.ventilateurs.len(), 1);
+        assert!(lu(&d).contains(tables) && lu(&d).contains("[led]"), "{}", lu(&d));
         fs::remove_dir_all(d).unwrap();
     }
 

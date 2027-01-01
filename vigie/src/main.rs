@@ -11,6 +11,7 @@ mod console;
 mod danses;
 mod ecran;
 mod etat;
+mod fans;
 mod fenetres;
 mod ia;
 mod inventaire;
@@ -39,6 +40,10 @@ fn dossier_d_essai(arguments: &[String]) -> Option<std::path::PathBuf> {
 
 fn main() {
     let arguments: Vec<String> = std::env::args().collect();
+    // Avant tout le reste : ce second processus ne doit ni ouvrir de vigie, ni parler à celle qui tourne
+    if arguments.get(1).is_some_and(|a| a == fans::GUARD) {
+        std::process::exit(fans::guard(&arguments[2..]));
+    }
     if let Some(texte) = console::reponse(&arguments) {
         return console::ecrire(&texte);
     }
@@ -99,6 +104,7 @@ fn main() {
             let vue = moniteur.vue.clone();
             moniteur.demarrer();
             fenetres::installer(app, dossier.clone(), erreur)?;
+            fans::start(app.handle().clone(), vue.clone());
             telephone::demarrer(app.handle(), &dossier);
             annonces::demarrer(app.handle());
             annonces::executer(&arguments);
@@ -110,6 +116,7 @@ fn main() {
         .expect("la vigie n'a pas pu démarrer")
         .run(|_, evenement| {
             if let tauri::RunEvent::Exit = evenement {
+                fans::quit();
                 ia::quitter();
             }
         });

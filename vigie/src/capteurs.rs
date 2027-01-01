@@ -18,6 +18,19 @@ pub struct Releve {
     pub virtuelle: Option<Memoire>,
     pub disques: Vec<Disque>,
     pub ventilateurs: Vec<Ventilateur>,
+    /// Pour les commander, voir fans.rs. Les pages et le téléphone ne les reçoivent pas.
+    #[serde(skip)]
+    pub commandes: Vec<Commande>,
+}
+
+/// Un ventilateur commandable : ce qu'il reçoit et comme il tourne.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Commande {
+    pub id: String,
+    /// En %, quand un logiciel commande ; rien quand c'est le BIOS (« - »).
+    pub valeur: Option<f64>,
+    /// En tr/min, 0 compris.
+    pub vitesse: Option<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -205,10 +218,38 @@ fn parcourir(noeud: &Value, actuel: Option<usize>, trouves: &mut Vec<Materiel>) 
     }
 }
 
+/// Les capteurs d'un genre, avec leur identifiant : « - » aussi, que `parcourir` laisse de côté.
+fn capteurs_du_genre<'a>(noeud: &'a Value, genre: &str, trouves: &mut Vec<(&'a str, Option<f64>)>) {
+    if noeud["Type"] == genre
+        && let Some(id) = noeud["SensorId"].as_str()
+    {
+        let brut = noeud["RawValue"].as_str().filter(|b| !b.is_empty()).or_else(|| noeud["Value"].as_str());
+        trouves.push((id, brut.and_then(convertir)));
+    }
+    for enfant in noeud["Children"].as_array().into_iter().flatten() {
+        capteurs_du_genre(enfant, genre, trouves);
+    }
+}
+
+/// La vitesse de « …/control/0 » est « …/fan/0 ».
+pub fn commandes(arbre: &Value) -> Vec<Commande> {
+    let (mut commandes, mut vitesses) = (vec![], vec![]);
+    capteurs_du_genre(arbre, "Control", &mut commandes);
+    capteurs_du_genre(arbre, "Fan", &mut vitesses);
+    commandes
+        .into_iter()
+        .map(|(id, valeur)| {
+            let fan = id.replace("/control/", "/fan/");
+            let vitesse = vitesses.iter().find(|(autre, _)| *autre == fan).and_then(|v| v.1);
+            Commande { id: id.into(), valeur, vitesse }
+        })
+        .collect()
+}
+
 pub fn extraire(arbre: &Value) -> Result<Releve, String> {
     let mut materiels = vec![];
     parcourir(arbre, None, &mut materiels);
-    let mut r = Releve::default();
+    let mut r = Releve { commandes: commandes(arbre), ..Releve::default() };
     for m in &materiels {
         let famille = m.identifiant.trim_matches('/').split('/').next().unwrap_or_default();
         match famille {
@@ -323,6 +364,30 @@ pub mod tests {
         assert_eq!(m["memoire_virtuelle"], Some(80.1)); // /vram n'est pas la mémoire de la carte graphique
         assert_eq!(m["disque_temperature"], Some(44.0)); // pas « Critical Temperature », qui est une limite
         assert_eq!(m["gpu_point_chaud"], None);
+    }
+
+    #[test]
+    fn les_ventilateurs_commandables() {
+        let capteur = |id: &str, genre: &str, valeur: &str| json!({"Text": "x", "SensorId": id, "Type": genre, "Value": valeur, "RawValue": valeur, "Children": []});
+        let mut reponse = arbre("58,0 °C", "63,2 %");
+        reponse["Children"].as_array_mut().unwrap().push(materiel(
+            "/lpc/x/0",
+            "ITE",
+            vec![
+                capteur("/lpc/x/0/control/0", "Control", "-"),
+                capteur("/lpc/x/0/control/3", "Control", "40,0 %"),
+                capteur("/lpc/x/0/fan/0", "Fan", "0 RPM"),
+                capteur("/lpc/x/0/fan/3", "Fan", "996 RPM"),
+            ],
+        ));
+        let r = extraire(&reponse).unwrap();
+        let attendu = |id: &str, valeur, vitesse| Commande { id: id.into(), valeur, vitesse: Some(vitesse) };
+        assert_eq!(
+            r.commandes,
+            [attendu("/lpc/x/0/control/0", None, 0.0), attendu("/lpc/x/0/control/3", Some(40.0), 996.0)]
+        );
+        // Les pages et le téléphone reçoivent la même chose qu'avant
+        assert!(serde_json::to_value(&r).unwrap().get("commandes").is_none());
     }
 
     #[test]

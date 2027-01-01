@@ -1,4 +1,5 @@
 //! Ce qu'on choisit dans le menu : le personnage, sa taille, et ce que fait un modèle 3D. Retenu dans choix.json.
+use crate::fans;
 use crate::promenade::Mode;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -31,6 +32,13 @@ pub const MODES: [(&str, &str, Mode); 6] = [
     ("mode-aventure", "Aventure : saute et grimpe partout", Mode::Aventure),
     ("mode-chipie", "Chipie : l'aventure, et des bêtises", Mode::Chipie),
 ];
+/// Clé, nom dans le menu, et qui commande les ventilateurs. Le BIOS par défaut.
+pub const VENTILATEURS: [(&str, &str, fans::Mode); 3] = [
+    ("ventilateurs-silencieux", "Silencieux", fans::Mode::Quiet),
+    ("ventilateurs-normal", "Normal", fans::Mode::Normal),
+    (BIOS, "Laisser faire le BIOS", fans::Mode::Bios),
+];
+pub const BIOS: &str = "ventilateurs-bios";
 const CALAGE_MAX: i32 = 600; // une minute
 /// La lueur qui dit la température autour d'un modèle 3D : inutile à qui a déjà la LED.
 pub const LUEUR: &str = "lueur";
@@ -50,6 +58,7 @@ pub struct Choix {
     calages: BTreeMap<String, i32>,
     mode: String,
     pub lueur: bool,
+    ventilateurs: String,
 }
 
 impl Default for Choix {
@@ -62,6 +71,7 @@ impl Default for Choix {
             calages: BTreeMap::new(),
             mode: MODES[0].0.into(),
             lueur: true,
+            ventilateurs: BIOS.into(),
         }
     }
 }
@@ -109,7 +119,11 @@ impl Choix {
         MODES.iter().find(|(cle, ..)| self.en_3d() && *cle == self.mode).map_or(Mode::Simple, |m| m.2)
     }
 
-    /// `false` si ce n'est ni un personnage, ni une taille, ni un écart des pieds, ni un mode, ni la lueur.
+    pub fn ventilation(&self) -> fans::Mode {
+        VENTILATEURS.iter().find(|(cle, ..)| *cle == self.ventilateurs).map_or(fans::Mode::Bios, |v| v.2)
+    }
+
+    /// `false` si ce n'est ni un personnage, ni une taille, ni un écart des pieds, ni un mode, ni la lueur, ni les ventilateurs.
     pub fn appliquer(&mut self, id: &str) -> bool {
         if id.starts_with(MODELE) || PERSONNAGES.iter().any(|(cle, _)| *cle == id) {
             self.personnage = id.into();
@@ -119,6 +133,8 @@ impl Choix {
             self.pieds.insert(self.personnage.clone(), *ecart);
         } else if MODES.iter().any(|(cle, ..)| *cle == id) {
             self.mode = id.into();
+        } else if VENTILATEURS.iter().any(|(cle, ..)| *cle == id) {
+            self.ventilateurs = id.into();
         } else if id == LUEUR {
             self.lueur = !self.lueur;
         } else {
@@ -130,6 +146,7 @@ impl Choix {
     pub fn coche(&self, id: &str) -> bool {
         self.personnage == id
             || self.mode == id
+            || self.ventilateurs == id
             || (id == LUEUR && self.lueur)
             || id == cle_taille(self.taille())
             || PIEDS.iter().any(|(cle, _, ecart)| *cle == id && *ecart == self.pieds())
@@ -148,6 +165,15 @@ mod tests {
             assert!(liste.contains(&format!("\"./personnages/{cle}.js\"")), "{cle}");
             assert!(fs::exists(format!("{pages}/personnages/{cle}.js")).unwrap(), "{cle}");
         }
+    }
+
+    #[test]
+    fn les_ventilateurs_sont_au_bios_par_defaut_puis_retenus() {
+        let mut choix: Choix = serde_json::from_str(r#"{"personnage":"gabie"}"#).unwrap();
+        assert!(choix.ventilation() == fans::Mode::Bios && choix.coche(BIOS));
+        assert!(choix.appliquer("ventilateurs-silencieux") && !choix.coche(BIOS));
+        let relu: Choix = serde_json::from_str(&serde_json::to_string(&choix).unwrap()).unwrap();
+        assert!(relu.ventilation() == fans::Mode::Quiet && relu.coche("ventilateurs-silencieux"));
     }
 
     #[test]

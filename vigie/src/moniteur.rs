@@ -29,6 +29,13 @@ pub struct Instantane {
     pub programmes: Vec<Programme>,
 }
 
+impl Instantane {
+    /// Change à chaque relevé.
+    pub fn horodatage(&self) -> f64 {
+        self.t
+    }
+}
+
 #[derive(Clone, Serialize)]
 pub struct Point {
     t: f64,
@@ -186,9 +193,11 @@ impl Moniteur {
         self.suivre_les_reglages(&cfg);
         let intervalle = cfg.capteurs.intervalle;
         if let Ok(releve) = &lecture {
-            let fige = self.precedent.as_ref() == Some(releve);
+            // Sans les commandes : les nôtres ne doivent pas faire croire qu'un LibreHardwareMonitor figé vit encore
+            let releve = Releve { commandes: vec![], ..releve.clone() };
+            let fige = self.precedent.as_ref() == Some(&releve);
             self.age_releve = if fige { self.age_releve + intervalle } else { 0.0 };
-            self.precedent = Some(releve.clone());
+            self.precedent = Some(releve);
         }
         match lecture {
             Ok(_) if self.age_releve >= DUREE_FIGEE => self.perdre_les_capteurs(),
@@ -316,6 +325,18 @@ mod tests {
         assert_eq!(etats(&mut m, "50,0 °C", 10), "tranquille");
         assert_eq!(etats(&mut m, "50,0 °C", 1), "deconnecte"); // 20 secondes sans le moindre changement
         assert_eq!(etats(&mut m, "50,1 °C", 1), "tranquille");
+    }
+
+    #[test]
+    fn une_commande_ne_cache_pas_des_capteurs_figes() {
+        let mut m = moniteur(Config::default());
+        for tour in 0..12 {
+            let mut releve = extraire(&arbre("50,0 °C", "63,2 %")).unwrap();
+            let valeur = Some(f64::from(tour));
+            releve.commandes = vec![capteurs::Commande { id: "x".into(), valeur, vitesse: None }];
+            m.noter(Ok(releve));
+        }
+        assert_eq!(json(&m)["etat"], "deconnecte");
     }
 
     #[test]
